@@ -367,6 +367,9 @@ class CT002Component : public Component {
   // Household demand (W) below which the discharge cutoff releases (mirrors
   // CT002.discharge_cutoff_resume in ct002.py).
   float discharge_cutoff_resume() const;
+  // Whether the discharge cutoff is holding the batteries at 0 W right now
+  // (mirrors CT002.discharge_cutoff_active in ct002.py).
+  bool discharge_cutoff_active() const { return this->cutoff_since_.has_value(); }
   // Fixed TTL (seconds) after which a silent consumer is evicted from the
   // tracking map. When never called (the YAML default), eviction is adaptive
   // — ~2 missed poll cycles per consumer — matching Python's

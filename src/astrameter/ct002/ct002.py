@@ -1056,6 +1056,11 @@ class CT002:
         )
         return max(0.0, self.discharge_cutoff - hysteresis)
 
+    @property
+    def discharge_cutoff_active(self) -> bool:
+        """Whether the discharge cutoff is holding the batteries at 0 W."""
+        return self._cutoff_since is not None
+
     def _steered_powers(self) -> list[int]:
         """What each battery the balancer steers is delivering right now.
 

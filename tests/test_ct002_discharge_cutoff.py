@@ -87,6 +87,17 @@ def test_it_resumes_below_the_resume_level_after_the_hold() -> None:
     assert _target(device, 0, 300) == 300
 
 
+def test_it_says_whether_it_holds() -> None:
+    clock = _Clock()
+    device = _ct002(clock, discharge_cutoff=2000.0)
+    assert not device.discharge_cutoff_active
+    _target(device, 0, 2500)
+    assert device.discharge_cutoff_active
+    clock.now += DISCHARGE_CUTOFF_MIN_HOLD_SECONDS
+    _target(device, 0, 300)
+    assert not device.discharge_cutoff_active
+
+
 def test_between_the_resume_level_and_the_cutoff_it_stays_off() -> None:
     clock = _Clock()
     device = _ct002(clock, discharge_cutoff=2000.0)
