@@ -6,10 +6,12 @@ description: Adds a grid powermeter backend end to end: the module, the config-l
 
 Powermeters are Python-only and have **no** C++/ESPHome counterpart — the
 ESPHome component reads grid power from any native ESPHome sensor instead — so
-the parity rule doesn't apply here. The one exception is the Tibber Pulse: stock
-ESPHome can't read its bridge, so `esphome/components/tibber_pulse/` does, and a
-change to how `tibber_pulse.py` fetches or `sml.py` decodes lands there too (see
-`CONTRIBUTING.md`). A new meter still touches several places
+the parity rule doesn't apply here. The two exceptions are the sources stock
+ESPHome can't read. The Tibber Pulse: `esphome/components/tibber_pulse/` reads
+its bridge, and a change to how `tibber_pulse.py` fetches or `sml.py` decodes
+lands there too. A real Marstek CT: `esphome/components/marstek_meter/` polls
+it, and a change to `marstek_meter.py`'s request or reply handling lands in its
+`reader.{h,cpp}` too (see `CONTRIBUTING.md`). A new meter still touches several places
 beyond the implementation; grep an existing one (`HomeWizard` / `HOMEWIZARD`) to
 find every spot, and work through all eight so the config loader, web editor,
 generator and both doc sets stay in sync.

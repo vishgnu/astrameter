@@ -77,7 +77,7 @@ jobs:
   # Discover the compile targets dynamically so adding a
   # tests/components/<component>/test.*.yaml file is automatically compiled in
   # CI without editing this workflow. Covers every external component in
-  # esphome/components/ (ct002 and tibber_pulse); the job keeps its ct002 name
+  # esphome/components/ (ct002, tibber_pulse and marstek_meter); the job keeps its ct002 name
   # so required-check settings that name it keep matching.
   ct002-esphome-yaml:
     needs: [ lint ]
@@ -150,6 +150,9 @@ jobs:
 
       - name: Build tibber_pulse host binary
         run: esphome compile tests/components/tibber_pulse/test.host.yaml
+
+      - name: Build marstek_meter host binary
+        run: esphome compile tests/components/marstek_meter/test.host.yaml
 
       # All cross-backend suites are tagged `@pytest.mark.esphome_e2e`
       # (see pyproject.toml). Selecting by marker means new suites are
