@@ -5,8 +5,7 @@ CT002 emulator, in portrait. It shows where the house's power comes from:
 grid import or export, house and battery power, how much of the house the
 battery covers, today's battery energy, the discharge cutoff and a 15-minute
 trend. Tap through three pages: overview, details, info.
-[preview.html](preview.html) is a mockup of all three, drawn in the earlier
-landscape layout.
+[preview.html](preview.html) is a mockup of all three.
 
 ## Build and flash
 
@@ -31,9 +30,14 @@ in the app's device list, which is expected.
 ## Until the real CT is installed
 
 The grid reading is a test value, set on the details page or on
-`http://astrameter-display.local/`. When the CT002 is in, follow the three
-`REAL CT` notes in the YAML: the `marstek_meter` sensor with the CT's IP,
-`power_sensor_l2` / `l3` on `ct002:`, and `test_mode` set to `false`.
+`http://astrameter-display.local/`. When the CT002 is in, follow the
+`REAL CT` notes in the YAML: the CT's IP in `ct_ip`, the `marstek_meter`
+sensor in place of the two test sensors, `power_sensor_l2` / `l3` on `ct002:`,
+and `test_mode` set to `false`. Keep the battery on this board's CT, not on
+the real one: the board reads the real CT, the battery listens to the board.
+
+Since the test value never reacts to the battery, a battery stays at phase
+"detecting" until the real CT is in. That is expected.
 
 ## Settings worth knowing
 

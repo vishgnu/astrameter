@@ -12,7 +12,8 @@
 #
 # Until the real CT002 is installed, the grid reading is a test value set on
 # page 2 or on http://astrameter-display.local/. Once the CT is in, follow the
-# three "REAL CT" notes below.
+# "REAL CT" notes below: the CT's IP, the meter sensors, ct002's phases L2/L3
+# and test_mode.
 #
 # AstraMeter's own dashboard: http://astrameter-display.local/astrameter
 
@@ -20,6 +21,7 @@ substitutions:
   # 0 or 180 (portrait), 90 or 270 (landscape): which way round the board hangs.
   # The pages are laid out for portrait.
   rotation: "0"
+  
   # REAL CT: the CT's fixed IP address.
   ct_ip: "192.168.178.50"
 
@@ -117,20 +119,34 @@ number:
     restore_value: true
 
 sensor:
-  # TEST: the grid reading is the test value. REAL CT: delete this sensor.
+  # TEST: the grid reading is the test value, all on L1. REAL CT: delete
+  # these two sensors.
   - platform: template
     id: grid_l1
-    name: Grid power
+    name: Grid L1
     unit_of_measurement: W
     device_class: power
     state_class: measurement
     accuracy_decimals: 0
     update_interval: 1s
     lambda: return id(test_power).state;
+  - platform: template
+    id: grid_total
+    name: Grid power
+    unit_of_measurement: W
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 1s
+    lambda: return id(grid_l1).state;
 
-  # REAL CT: uncomment, and add power_sensor_l2 / l3 to ct002 below.
+  # REAL CT: uncomment, and add power_sensor_l2 / l3 to ct002 below. The
+  # screen shows grid_total, the CT's sum of all three phases.
   # - platform: marstek_meter
   #   ip: ${ct_ip}
+  #   power:
+  #     id: grid_total
+  #     name: Grid power
   #   power_l1:
   #     id: grid_l1
   #     name: Grid L1
@@ -640,7 +656,7 @@ interval:
       - lambda: |-
           auto *ct = id(ct002_main);
           const uint32_t now = millis();
-          const float grid = id(grid_l1).state;
+          const float grid = id(grid_total).state;
           const float battery = id(battery_power).state;
 
           // Is the meter reading fresh?
@@ -803,5 +819,5 @@ interval:
   - interval: 10s
     then:
       - lambda: |-
-          amd::trend().push(id(grid_l1).state, id(battery_power).state);
+          amd::trend().push(id(grid_total).state, id(battery_power).state);
           amd::draw_trend(id(trend_grid), id(trend_battery), id(trend_zero));

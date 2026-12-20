@@ -17,12 +17,13 @@
   h2 { font-size: 15px; margin: 28px 0 10px; color: #ccc; }
   p.note { margin: 0 0 8px; font-size: 13px; color: #aaa; max-width: 980px; }
   .row { display: flex; gap: 28px; flex-wrap: wrap; }
+  figcaption { max-width: 320px; }
   figure { margin: 0; }
   figcaption { font-size: 13px; color: #bbb; margin-top: 8px; max-width: 480px; }
   .bezel { padding: 14px; background: #050505; border-radius: 14px;
            box-shadow: 0 6px 24px rgba(0,0,0,.6); display: inline-block; }
-  /* The screen itself: exactly 480 x 320 px, landscape. */
-  .screen { position: relative; width: 480px; height: 320px; overflow: hidden;
+  /* The screen itself: exactly 320 x 480 px, portrait. */
+  .screen { position: relative; width: 320px; height: 480px; overflow: hidden;
             background: var(--bg); color: var(--text);
             font-family: Montserrat, "Segoe UI", sans-serif; font-weight: 500; }
   .status { position: absolute; left: 0; right: 0; top: 0; height: 26px;
@@ -32,11 +33,11 @@
   .status .ok::before { color: var(--export); }
   .status .bad::before { color: var(--warn); }
   .status .right { margin-left: auto; }
-  .hero { position: absolute; left: 12px; top: 36px; width: 206px; height: 150px; overflow: hidden; }
+  .hero { position: absolute; left: 12px; top: 36px; width: 296px; height: 88px; overflow: hidden; }
   .hero .label { font-size: 13px; letter-spacing: .5px; }
   .hero .value { font-size: 44px; font-weight: 700; line-height: 1.1; white-space: nowrap; }
   .hero .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
-  .flow { position: absolute; left: 226px; top: 36px; width: 242px; height: 150px;
+  .flow { position: absolute; left: 12px; top: 130px; width: 296px; height: 150px;
           display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 71px 71px; gap: 8px; }
   .tile { background: var(--panel); border-radius: 8px; padding: 7px 9px; overflow: hidden; box-sizing: border-box; }
   .tile.warn { border: 1px solid var(--warn); background: rgba(255,122,89,.12); }
@@ -52,7 +53,7 @@
             border-radius: 8px; background: rgba(255,122,89,.16);
             border: 1px solid var(--warn); color: var(--warn); font-size: 13px;
             display: flex; align-items: center; padding: 0 10px; }
-  .chart { position: absolute; left: 12px; right: 12px; top: 196px; height: 112px;
+  .chart { position: absolute; left: 12px; right: 12px; top: 290px; height: 178px;
            background: var(--panel); border-radius: 8px; }
   .chart svg { position: absolute; left: 0; right: 0; top: 22px; bottom: 6px; width: 100%; height: calc(100% - 28px); }
   .chart .cap { position: absolute; left: 9px; top: 6px; font-size: 11px; color: var(--muted); }
@@ -61,7 +62,8 @@
   .tapnote { position: absolute; right: 12px; top: 4px; }
   /* page 2 */
   .grid2 { position: absolute; left: 12px; right: 12px; top: 36px;
-           display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+           display: grid; grid-template-columns: 1fr; grid-auto-rows: 98px; gap: 8px; }
+  .grid2 .card { box-sizing: border-box; }
   .card { background: var(--panel); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
   .card h3 { margin: 0 0 4px; font-size: 11px; color: var(--muted); font-weight: 500; letter-spacing: .5px; }
   .card .line { display: flex; justify-content: space-between; line-height: 1.55; }
@@ -74,7 +76,7 @@
 </head>
 <body>
 <h1>AstraMeter display: proposal 2</h1>
-<p class="note">Landscape, 480 × 320. A mockup of what the board would draw,
+<p class="note">Portrait, 320 × 480. A mockup of what the board would draw,
 with LVGL widgets in the same places. Montserrat is the font LVGL uses. The
 real panel renders slightly differently. Sample values are made up. The
 battery's charge level (SOC) is not shown: the CT protocol does not carry it.</p>
@@ -218,7 +220,7 @@ battery's charge level (SOC) is not shown: the CT protocol does not carry it.</p
   <figure>
     <div class="bezel"><div class="screen">
       <div class="status"><span>INFO</span><span class="right">tap to go back</span></div>
-      <div class="card" style="position:absolute;left:12px;top:36px;width:224px;height:150px;box-sizing:border-box">
+      <div class="card" style="position:absolute;left:12px;top:36px;width:296px;height:150px;box-sizing:border-box">
         <h3>THIS BOARD</h3>
         <div class="line" style="font-size:12px"><span>Name</span><span>astrameter-display</span></div>
         <div class="line" style="font-size:12px"><span>IP</span><span>192.168.178.188</span></div>
@@ -227,7 +229,7 @@ battery's charge level (SOC) is not shown: the CT protocol does not carry it.</p
         <div class="line" style="font-size:12px"><span>Signal</span><span>-58 dBm</span></div>
         <div class="line" style="font-size:12px"><span>Uptime</span><span>0d 02h 17m</span></div>
       </div>
-      <div class="card" style="position:absolute;left:244px;top:36px;width:224px;height:150px;box-sizing:border-box">
+      <div class="card" style="position:absolute;left:12px;top:194px;width:296px;height:130px;box-sizing:border-box">
         <h3>IN THE MARSTEK APP</h3>
         <div class="line" style="font-size:12px"><span>CT type</span><span>CT002 (HME-4)</span></div>
         <div class="line" style="font-size:12px"><span>Bluetooth</span><span>MST-TPM_d0ec</span></div>
@@ -235,9 +237,9 @@ battery's charge level (SOC) is not shown: the CT protocol does not carry it.</p
         <div class="line" style="font-size:12px"><span>Batteries</span><span>1</span></div>
         <div class="line" style="font-size:12px"><span>ESPHome</span><span>2026.12.1</span></div>
       </div>
-      <div class="card" style="position:absolute;left:12px;top:194px;width:456px;height:116px;box-sizing:border-box">
+      <div class="card" style="position:absolute;left:12px;top:332px;width:296px;height:136px;box-sizing:border-box">
         <h3>BATTERIES&nbsp; (type, MAC, IP, phase)</h3>
-        <div style="font-size:12px;line-height:1.55">VNSE3-0 &nbsp; acd929a74c1b &nbsp; 192.168.178.41 &nbsp; phase A</div>
+        <div style="font-size:12px;line-height:1.55">VNSA-0 &nbsp; phase A<br>2cf8ec2036af &nbsp; 192.168.178.190</div>
       </div>
     </div></div>
     <figcaption>Everything needed to pair and troubleshoot: the Bluetooth name to look for when you tap "+" in the Marstek app, the board's IP and MACs, and each battery's MAC, IP and phase. The values here are samples.</figcaption>
