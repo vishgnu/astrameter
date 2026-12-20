@@ -227,6 +227,39 @@ async def test_a_failed_deferred_restart_is_logged_not_lost(
     await client.close()
 
 
+async def test_the_dashboard_restart_runs_on_the_loop_after_the_answer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The restart used to signal the process with SIGUSR1, which Windows does
+    not have: the button failed there, and the handler for it kept AstraMeter
+    from starting at all."""
+    monkeypatch.setattr(web_server, "RESTART_GRACE_S", 0.3)
+    restarts: list[None] = []
+    registry = _registry(tmp_path, direct_access=True, allow_write=True)
+    client = await _client(registry, on_restart=lambda: restarts.append(None))
+
+    response = await client.post("/api/restart", json={})
+    assert response.status == 202
+    assert registry.restart_pending
+    # The answer is out before the device cycle is torn down.
+    assert restarts == []
+
+    await asyncio.sleep(0.6)
+    assert restarts == [None]
+    await client.close()
+
+
+async def test_the_restart_is_refused_with_nothing_to_restart(tmp_path: Path) -> None:
+    """Without a cycle to restart, a 202 would leave the page waiting for a
+    restart that never comes."""
+    registry = _registry(tmp_path, direct_access=True, allow_write=True)
+    client = await _client(registry)
+
+    assert (await client.post("/api/restart", json={})).status == 503
+    assert not registry.restart_pending
+    await client.close()
+
+
 async def test_an_unrenderable_option_is_named_in_the_log(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
