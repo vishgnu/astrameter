@@ -385,6 +385,21 @@ function esphomeSensor(state: State): EsphomeSensor {
     return { topBlocks, sensorBlock: "sensor:\n" + lines.join("\n"), phases, warnings, components: ["tibber_pulse"] };
   }
 
+  if (esp.kind === "marstek_meter") {
+    // Our own component (esphome/components/marstek_meter). A CT measures
+    // three phases and the batteries find their phase from them, so all three
+    // are read whatever the phase setting says.
+    const lines = [`${IND}- platform: marstek_meter`, `${IND}${IND}ip: ${String(f.IP || "192.168.1.50").trim()}`];
+    if (!isBlank(f.MAC)) lines.push(`${IND}${IND}mac: ${quoteYaml(String(f.MAC).trim())}`);
+    if (!isBlank(f.TYPE)) lines.push(`${IND}${IND}ct_type: ${String(f.TYPE).trim()}`);
+    if (!isBlank(f.POLL_INTERVAL) && Number(f.POLL_INTERVAL) > 0 && Number(f.POLL_INTERVAL) !== 1)
+      lines.push(`${IND}${IND}update_interval: ${f.POLL_INTERVAL}s`);
+    ["grid_l1", "grid_l2", "grid_l3"].forEach((id, i) => {
+      lines.push(`${IND}${IND}power_l${i + 1}:\n${IND}${IND}${IND}id: ${id}${phaseFilterBlock(i, 3)}`);
+    });
+    return { topBlocks, sensorBlock: "sensor:\n" + lines.join("\n"), phases: 3, warnings, components: ["marstek_meter"] };
+  }
+
   if (esp.kind === "dsmr") {
     const TELEGRAM_BYTES = 1700;
     // A telegram reports import and export separately, both in kW, so the net

@@ -625,6 +625,30 @@ const eyShellyLogin = generateEsphome({
 });
 has(eyShellyLogin, "# ⚠ ESPHome can't log in to a Shelly", "esp/shelly: a login warns instead of vanishing");
 
+// ── ESPHome: Marstek CT (our marstek_meter component) ───────────────────────
+const eyMarstek = generateEsphome({
+  target: "esphome",
+  esphome: {},
+  meters: [{ type: "marstek_meter", phases: 1, fields: { IP: "192.168.1.50", MAC: "AA:BB:CC:DD:EE:FF", TYPE: "TPM2-0", POLL_INTERVAL: "2" }, tuning: { POWER_OFFSET: "5" } }],
+  ct: { fields: {} },
+});
+has(eyMarstek, "components: [ct002, marstek_meter]", "esp/marstek: loads the marstek_meter external component");
+has(eyMarstek, "- platform: marstek_meter\n    ip: 192.168.1.50\n    mac: \"AA:BB:CC:DD:EE:FF\"\n    ct_type: TPM2-0\n    update_interval: 2s", "esp/marstek: CT address, MAC, type and poll interval");
+has(eyMarstek, "    power_l1:\n      id: grid_l1\n      filters:\n        - offset: 5", "esp/marstek: phase sensor carries its filters at sub-sensor depth");
+has(eyMarstek, "    power_l3:\n      id: grid_l3", "esp/marstek: all three phases even when one is selected");
+has(eyMarstek, "power_sensor_l3: grid_l3", "esp/marstek: ct002 reads all three");
+lacks(eyMarstek, "# ⚠", "esp/marstek: nothing to warn about");
+
+const eyMarstekDefaults = generateEsphome({
+  target: "esphome",
+  esphome: {},
+  meters: [{ type: "marstek_meter", phases: 1, fields: { IP: "192.168.1.51", POLL_INTERVAL: "1" }, tuning: {} }],
+  ct: { fields: {} },
+});
+lacks(eyMarstekDefaults, "mac:", "esp/marstek: MAC learned from the CT when not given");
+lacks(eyMarstekDefaults, "    ct_type:", "esp/marstek: type detected when not given");
+lacks(eyMarstekDefaults, "update_interval:", "esp/marstek: default poll interval not written");
+
 // ── ESPHome: Tibber Pulse (our tibber_pulse component) ──────────────────────
 const eyTibber1 = generateEsphome({
   target: "esphome",

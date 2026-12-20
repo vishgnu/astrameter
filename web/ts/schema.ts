@@ -37,7 +37,7 @@ export interface Field {
 
 /** How a source is read on an ESP32 (see docs/esphome-powermeters.md). */
 export interface EsphomeSpec {
-  kind: "homeassistant" | "mqtt" | "sml" | "dsmr" | "modbus" | "http" | "tibber_pulse" | "unsupported";
+  kind: "homeassistant" | "mqtt" | "sml" | "dsmr" | "modbus" | "http" | "tibber_pulse" | "marstek_meter" | "unsupported";
   tier: "native" | "generic" | "alternate" | "unsupported";
   note: string;
   url1?: (f: Fields) => string;
@@ -284,6 +284,7 @@ export const PER_METER_TUNING: Field[] = [
 //   'sml' native sml component          'modbus' native modbus_controller
 //   'http' generic http_request poll    'unsupported' no ESP path yet
 //   'tibber_pulse' this repo's tibber_pulse component (Pulse Bridge over LAN)
+//   'marstek_meter' this repo's marstek_meter component (a real CT over UDP)
 
 /**
  * Parse a CHANNELS value into positive decimal integers.
@@ -763,7 +764,11 @@ export const POWERMETERS: Powermeter[] = [
       { key: "TYPE", label: "CT type", type: "select", default: "", options: [{ value: "", label: "Detect" }, { value: "HME-4", label: "HME-4 (CT002)" }, { value: "TPM2-0", label: "TPM2-0 (newer CT002, TPM2-100CT)" }, { value: "HME-3", label: "HME-3 (CT003)" }], advanced: true, help: "Leave on Detect: each type is tried until the CT answers." },
       { key: "POLL_INTERVAL", label: "Poll interval (seconds)", type: "number", default: "1", placeholder: "1", advanced: true, help: "How often to ask the CT in the background. A battery waiting for a reading makes AstraMeter ask at once, so this doesn't slow steering." },
     ],
-    esphome: { kind: "unsupported", tier: "unsupported", note: "There is no ESPHome component that reads a real Marstek CT yet. Use the Python add-on for this meter." },
+    esphome: {
+      kind: "marstek_meter",
+      tier: "native",
+      note: "Read with AstraMeter's marstek_meter component, which polls the CT over your LAN the way a battery does. Always all three phases: the batteries find their phase from them.",
+    },
   },
   {
     id: "fritz",
