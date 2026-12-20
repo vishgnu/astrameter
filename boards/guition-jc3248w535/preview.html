@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AstraMeter display: proposal 2 (approximation)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e1217; --panel: #171d25; --line: #263040; --text: #e8ecf1;
+    --muted: #8793a3; --import: #ffb347; --export: #4cd98a; --balanced: #5cc8e6;
+    --battery: #7fa8ff; --warn: #ff7a59;
+  }
+  body { margin: 0; padding: 24px; background: #262626; color: #ddd;
+         font-family: system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 10px; color: #ccc; }
+  p.note { margin: 0 0 8px; font-size: 13px; color: #aaa; max-width: 980px; }
+  .row { display: flex; gap: 28px; flex-wrap: wrap; }
+  figure { margin: 0; }
+  figcaption { font-size: 13px; color: #bbb; margin-top: 8px; max-width: 480px; }
+  .bezel { padding: 14px; background: #050505; border-radius: 14px;
+           box-shadow: 0 6px 24px rgba(0,0,0,.6); display: inline-block; }
+  /* The screen itself: exactly 480 x 320 px, landscape. */
+  .screen { position: relative; width: 480px; height: 320px; overflow: hidden;
+            background: var(--bg); color: var(--text);
+            font-family: Montserrat, "Segoe UI", sans-serif; font-weight: 500; }
+  .status { position: absolute; left: 0; right: 0; top: 0; height: 26px;
+            display: flex; align-items: center; gap: 14px; padding: 0 12px;
+            font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .status .ok::before, .status .bad::before { content: "●"; margin-right: 5px; }
+  .status .ok::before { color: var(--export); }
+  .status .bad::before { color: var(--warn); }
+  .status .right { margin-left: auto; }
+  .hero { position: absolute; left: 12px; top: 36px; width: 206px; height: 150px; overflow: hidden; }
+  .hero .label { font-size: 13px; letter-spacing: .5px; }
+  .hero .value { font-size: 44px; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+  .hero .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .flow { position: absolute; left: 226px; top: 36px; width: 242px; height: 150px;
+          display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 71px 71px; gap: 8px; }
+  .tile { background: var(--panel); border-radius: 8px; padding: 7px 9px; overflow: hidden; box-sizing: border-box; }
+  .tile.warn { border: 1px solid var(--warn); background: rgba(255,122,89,.12); }
+  .tile.warn .k { color: var(--warn); }
+  .tile .msg { font-size: 12px; line-height: 1.3; color: var(--text); margin-top: 2px; }
+  .tile.wide { grid-column: span 2; }
+  .tile .k { font-size: 11px; color: var(--muted); }
+  .tile .v { font-size: 19px; font-weight: 700; white-space: nowrap; }
+  .tile .s { font-size: 11px; color: var(--muted); }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 5px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 3px; }
+  .unused-banner { position: absolute; left: 12px; right: 12px; top: 150px; height: 34px;
+            border-radius: 8px; background: rgba(255,122,89,.16);
+            border: 1px solid var(--warn); color: var(--warn); font-size: 13px;
+            display: flex; align-items: center; padding: 0 10px; }
+  .chart { position: absolute; left: 12px; right: 12px; top: 196px; height: 112px;
+           background: var(--panel); border-radius: 8px; }
+  .chart svg { position: absolute; left: 0; right: 0; top: 22px; bottom: 6px; width: 100%; height: calc(100% - 28px); }
+  .chart .cap { position: absolute; left: 9px; top: 6px; font-size: 11px; color: var(--muted); }
+  .chart .legend { position: absolute; right: 9px; top: 6px; font-size: 11px; color: var(--muted); }
+  .chart .legend b { font-weight: 500; }
+  .tapnote { position: absolute; right: 12px; top: 4px; }
+  /* page 2 */
+  .grid2 { position: absolute; left: 12px; right: 12px; top: 36px;
+           display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .card { background: var(--panel); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  .card h3 { margin: 0 0 4px; font-size: 11px; color: var(--muted); font-weight: 500; letter-spacing: .5px; }
+  .card .line { display: flex; justify-content: space-between; line-height: 1.55; }
+  .card .line span:last-child { font-weight: 700; }
+  .btn { display: inline-flex; align-items: center; justify-content: center;
+         width: 70px; height: 40px; background: #2a3440; border-radius: 6px;
+         font-size: 15px; font-weight: 700; }
+  .back { position: absolute; right: 12px; bottom: 12px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>AstraMeter display: proposal 2</h1>
+<p class="note">Landscape, 480 × 320. A mockup of what the board would draw,
+with LVGL widgets in the same places. Montserrat is the font LVGL uses. The
+real panel renders slightly differently. Sample values are made up. The
+battery's charge level (SOC) is not shown: the CT protocol does not carry it.</p>
+
+<h2>Page 1: overview (what you see when you walk past)</h2>
+<div class="row">
+
+  <figure>
+    <div class="bezel"><div class="screen">
+      <div class="status"><span class="ok">Meter</span><span class="ok">1 battery</span><span class="ok">WiFi</span><span class="right">14:32</span></div>
+      <div class="hero">
+        <div class="label" style="color:var(--balanced)">BALANCED</div>
+        <div class="value" style="color:var(--balanced)">12 W</div>
+        <div class="sub">from the grid</div>
+      </div>
+      <div class="flow">
+        <div class="tile"><div class="k">HOUSE</div><div class="v">640 W</div></div>
+        <div class="tile"><div class="k">BATTERY</div><div class="v" style="color:var(--battery)">628 W</div><div class="s">discharging</div></div>
+        <div class="tile"><div class="k">BATTERY COVERS</div><div class="v">98 %</div><div class="bar"><div style="width:98%;background:var(--battery)"></div></div></div>
+        <div class="tile"><div class="k">TODAY</div><div class="msg">out 3.4 kWh<br>in 4.1 kWh</div></div>
+      </div>
+      <div class="chart">
+        <div class="cap">LAST 15 MIN</div>
+        <div class="legend"><b style="color:var(--import)">— grid</b> &nbsp; <b style="color:var(--battery)">— battery</b></div>
+        <svg viewBox="0 0 456 118" preserveAspectRatio="none">
+          <line x1="0" y1="70" x2="456" y2="70" stroke="#33404f" stroke-dasharray="3 4"/>
+          <polyline fill="none" stroke="var(--import)" stroke-width="2" points="0,40 30,55 60,66 90,72 120,69 150,71 180,70 210,62 240,48 270,64 300,71 330,69 360,70 390,71 420,69 456,70"/>
+          <polyline fill="none" stroke="var(--battery)" stroke-width="2" points="0,64 30,48 60,38 90,34 120,36 150,35 180,35 210,40 240,28 270,30 300,34 330,35 360,36 390,35 420,36 456,35"/>
+        </svg>
+      </div>
+    </div></div>
+    <figcaption>Normal evening: the battery covers the house, the grid sits near zero (teal = balanced).</figcaption>
+  </figure>
+
+  <figure>
+    <div class="bezel"><div class="screen">
+      <div class="status"><span class="ok">Meter</span><span class="ok">1 battery</span><span class="ok">WiFi</span><span class="right">12:05</span></div>
+      <div class="hero">
+        <div class="label" style="color:var(--export)">EXPORTING</div>
+        <div class="value" style="color:var(--export)">450 W</div>
+        <div class="sub">to the grid</div>
+      </div>
+      <div class="flow">
+        <div class="tile"><div class="k">HOUSE</div><div class="v">380 W</div></div>
+        <div class="tile"><div class="k">BATTERY</div><div class="v" style="color:var(--export)">-800 W</div><div class="s">charging (max)</div></div>
+        <div class="tile"><div class="k">BATTERY COVERS</div><div class="v">0 %</div><div class="bar"><div style="width:0%"></div></div></div>
+        <div class="tile"><div class="k">TODAY</div><div class="msg">out 1.2 kWh<br>in 2.9 kWh</div></div>
+      </div>
+      <div class="chart">
+        <div class="cap">LAST 15 MIN</div>
+        <div class="legend"><b style="color:var(--import)">— grid</b> &nbsp; <b style="color:var(--battery)">— battery</b></div>
+        <svg viewBox="0 0 456 118" preserveAspectRatio="none">
+          <line x1="0" y1="50" x2="456" y2="50" stroke="#33404f" stroke-dasharray="3 4"/>
+          <polyline fill="none" stroke="var(--import)" stroke-width="2" points="0,52 40,58 80,66 120,72 160,70 200,76 240,74 280,80 320,78 360,77 400,79 456,78"/>
+          <polyline fill="none" stroke="var(--battery)" stroke-width="2" points="0,60 40,80 80,92 120,100 160,104 200,106 240,106 280,106 320,106 360,106 400,106 456,106"/>
+        </svg>
+      </div>
+    </div></div>
+    <figcaption>Sunny noon: the battery charges at its maximum and the rest goes out (green = exporting).</figcaption>
+  </figure>
+
+  <figure>
+    <div class="bezel"><div class="screen">
+      <div class="status"><span class="ok">Meter</span><span class="ok">1 battery</span><span class="ok">WiFi</span><span class="right">07:18</span></div>
+      <div class="hero">
+        <div class="label" style="color:var(--import)">IMPORTING</div>
+        <div class="value" style="color:var(--import)">3 210 W</div>
+        <div class="sub">from the grid</div>
+      </div>
+      <div class="flow">
+        <div class="tile"><div class="k">HOUSE</div><div class="v">3 210 W</div></div>
+        <div class="tile warn"><div class="k">BATTERY</div><div class="v" style="color:var(--warn)">0 W</div><div class="s" style="color:var(--warn)">paused</div></div>
+        <div class="tile wide warn"><div class="k">⏸ CUTOFF ACTIVE</div><div class="msg">House above 2500 W.<br>Battery resumes below 2000 W.</div></div>
+      </div>
+      <div class="chart">
+        <div class="cap">LAST 15 MIN</div>
+        <div class="legend"><b style="color:var(--import)">— grid</b> &nbsp; <b style="color:var(--battery)">— battery</b></div>
+        <svg viewBox="0 0 456 92" preserveAspectRatio="none">
+          <line x1="0" y1="80" x2="456" y2="80" stroke="#33404f" stroke-dasharray="3 4"/>
+          <polyline fill="none" stroke="var(--import)" stroke-width="2" points="0,79 60,80 120,79 180,78 200,20 240,18 300,19 360,18 420,19 456,18"/>
+          <polyline fill="none" stroke="var(--battery)" stroke-width="2" points="0,60 60,61 120,60 180,60 200,80 240,80 300,80 360,80 420,80 456,80"/>
+        </svg>
+      </div>
+    </div></div>
+    <figcaption>Water heater on: the cutoff pauses the battery. The battery tile turns orange, and the tile below says why and when it resumes.</figcaption>
+  </figure>
+
+  <figure>
+    <div class="bezel"><div class="screen">
+      <div class="status"><span class="bad">Meter offline</span><span class="bad">no battery</span><span class="ok">WiFi</span><span class="right">09:40</span></div>
+      <div class="hero">
+        <div class="label" style="color:var(--muted)">NO READING</div>
+        <div class="value" style="color:var(--muted)">— W</div>
+        <div class="sub">CT not answering for 2 min</div>
+      </div>
+      <div class="flow">
+        <div class="tile wide warn"><div class="k">CHECK THE METER</div><div class="msg">CT at 192.168.178.50 is not answering.<br>Is it powered and on Wi-Fi?</div></div>
+        <div class="tile wide warn"><div class="k">CHECK THE BATTERY</div><div class="msg">No battery has asked for 5 min.<br>Is this CT selected in the app?</div></div>
+      </div>
+      <div class="chart"><div class="cap">LAST 15 MIN</div></div>
+    </div></div>
+    <figcaption>Something wrong: red dots in the status bar, and the tiles say what to check instead of showing stale numbers.</figcaption>
+  </figure>
+</div>
+
+<h2>Page 2: details (tap anywhere on page 1; tap again for the info page)</h2>
+<div class="row">
+  <figure>
+    <div class="bezel"><div class="screen">
+      <div class="status"><span>DETAILS</span><span class="right">192.168.178.60/astrameter</span></div>
+      <div class="grid2">
+        <div class="card"><h3>GRID PER PHASE</h3>
+          <div class="line"><span>L1</span><span>320 W</span></div>
+          <div class="line"><span>L2</span><span>-140 W</span></div>
+          <div class="line"><span>L3</span><span>45 W</span></div>
+        </div>
+        <div class="card"><h3>BATTERY · VNSE3-0</h3>
+          <div class="line"><span>Phase</span><span>A</span></div>
+          <div class="line"><span>Delivers / asked</span><span>628 / 640 W</span></div>
+          <div class="line"><span>Last poll</span><span>1 s ago</span></div>
+        </div>
+        <div class="card"><h3>DISCHARGE CUTOFF</h3>
+          <div class="line"><span>Pause above</span><span>2500 W</span></div>
+          <div class="line"><span>Resume below</span><span>2000 W</span></div>
+          <div class="line"><span>Now</span><span>ready</span></div>
+        </div>
+        <div class="card"><h3>TEST VALUE (until the CT is in)</h3>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+            <span class="btn">−100</span><span style="font-size:18px;font-weight:700;min-width:70px;text-align:center">300 W</span><span class="btn">+100</span>
+          </div>
+        </div>
+      </div>
+      <div class="back">tap for info</div>
+    </div></div>
+    <figcaption>Everything technical lives here: phases, battery details, cutoff settings, the test-value buttons and the dashboard address.</figcaption>
+  </figure>
+</div>
+
+<h2>Page 3: info (tap page 2; tap again to go back to the overview)</h2>
+<div class="row">
+  <figure>
+    <div class="bezel"><div class="screen">
+      <div class="status"><span>INFO</span><span class="right">tap to go back</span></div>
+      <div class="card" style="position:absolute;left:12px;top:36px;width:224px;height:150px;box-sizing:border-box">
+        <h3>THIS BOARD</h3>
+        <div class="line" style="font-size:12px"><span>Name</span><span>astrameter-display</span></div>
+        <div class="line" style="font-size:12px"><span>IP</span><span>192.168.178.188</span></div>
+        <div class="line" style="font-size:12px"><span>Wi-Fi MAC</span><span>28:84:85:49:D0:EC</span></div>
+        <div class="line" style="font-size:12px"><span>Network</span><span>MyHomeWiFi</span></div>
+        <div class="line" style="font-size:12px"><span>Signal</span><span>-58 dBm</span></div>
+        <div class="line" style="font-size:12px"><span>Uptime</span><span>0d 02h 17m</span></div>
+      </div>
+      <div class="card" style="position:absolute;left:244px;top:36px;width:224px;height:150px;box-sizing:border-box">
+        <h3>IN THE MARSTEK APP</h3>
+        <div class="line" style="font-size:12px"><span>CT type</span><span>CT002 (HME-4)</span></div>
+        <div class="line" style="font-size:12px"><span>Bluetooth</span><span>MST-TPM_d0ec</span></div>
+        <div class="line" style="font-size:12px"><span>CT MAC</span><span>02b2504bd0ec</span></div>
+        <div class="line" style="font-size:12px"><span>Batteries</span><span>1</span></div>
+        <div class="line" style="font-size:12px"><span>ESPHome</span><span>2026.12.1</span></div>
+      </div>
+      <div class="card" style="position:absolute;left:12px;top:194px;width:456px;height:116px;box-sizing:border-box">
+        <h3>BATTERIES&nbsp; (type, MAC, IP, phase)</h3>
+        <div style="font-size:12px;line-height:1.55">VNSE3-0 &nbsp; acd929a74c1b &nbsp; 192.168.178.41 &nbsp; phase A</div>
+      </div>
+    </div></div>
+    <figcaption>Everything needed to pair and troubleshoot: the Bluetooth name to look for when you tap "+" in the Marstek app, the board's IP and MACs, and each battery's MAC, IP and phase. The values here are samples.</figcaption>
+  </figure>
+</div>
+</body>
+</html>

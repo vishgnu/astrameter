@@ -1,0 +1,805 @@
+# AstraMeter on a Guition JC3248W535 (3.5" touch, ESP32-S3, 16 MB flash,
+# 8 MB PSRAM), in landscape: emulates a CT002 for the Marstek batteries and
+# shows where the house's power comes from. Layout as in preview.html.
+#
+# Page 1 (overview): grid import/export, house, battery, how much of the house
+# the battery covers, today's battery energy, the discharge cutoff, a
+# 15-minute trend, and what to check when something is wrong.
+# Page 2 (details, tap page 1): per phase, battery details, cutoff settings,
+# and the test value.
+# Page 3 (info, tap page 2): this board's name, IP and MACs, what the Marstek
+# app sees (CT type, Bluetooth name, CT MAC), and every battery connected.
+#
+# Until the real CT002 is installed, the grid reading is a test value set on
+# page 2 or on http://astrameter-display.local/. Once the CT is in, follow the
+# three "REAL CT" notes below.
+#
+# AstraMeter's own dashboard: http://astrameter-display.local/astrameter
+
+substitutions:
+  # 90 or 270: which way round the board hangs. Flip if the screen is upside down.
+  rotation: "90"
+  # REAL CT: the CT's fixed IP address.
+  ct_ip: "192.168.178.50"
+
+esphome:
+  name: astrameter-display
+  friendly_name: AstraMeter Display
+  includes:
+    - astrameter_display.h
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# ESPHome's own page at '/', where the test value can be set. AstraMeter's
+# dashboard steps aside to /astrameter.
+web_server:
+  port: 80
+
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: Europe/Berlin
+
+external_components:
+  - source: github://vishgnu/astrameter@main
+    components: [ct002, marstek_meter]
+    refresh: 1h
+
+globals:
+  # REAL CT: set to 'false'.
+  - id: test_mode
+    type: bool
+    initial_value: "true"
+  # When the last battery was seen polling (millis), for the "check the
+  # battery" hint.
+  - id: battery_seen_ms
+    type: uint32_t
+    initial_value: "0"
+
+# ── Display, backlight and touch (pins from the board's working configs) ───
+spi:
+  id: display_qspi
+  type: quad
+  clk_pin: 47
+  data_pins: [21, 48, 40, 39]
+
+power_supply:
+  - id: backlight_power
+    pin: 1
+    enable_on_boot: true
+
+i2c:
+  sda: 4
+  scl: 8
+  frequency: 400kHz
+
+display:
+  - platform: mipi_spi
+    id: main_display
+    model: JC3248W535
+
+touchscreen:
+  - platform: axs15231
+    id: main_touch
+    display: main_display
+    update_interval: 30ms
+
+# ── Grid reading ────────────────────────────────────────────────────────────
+number:
+  - platform: template
+    id: test_power
+    name: Test grid power
+    unit_of_measurement: W
+    min_value: -3000
+    max_value: 3000
+    step: 50
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+
+sensor:
+  # TEST: the grid reading is the test value. REAL CT: delete this sensor.
+  - platform: template
+    id: grid_l1
+    name: Grid power
+    unit_of_measurement: W
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 1s
+    lambda: return id(test_power).state;
+
+  # REAL CT: uncomment, and add power_sensor_l2 / l3 to ct002 below.
+  # - platform: marstek_meter
+  #   ip: ${ct_ip}
+  #   power_l1:
+  #     id: grid_l1
+  #     name: Grid L1
+  #   power_l2:
+  #     id: grid_l2
+  #     name: Grid L2
+  #   power_l3:
+  #     id: grid_l3
+  #     name: Grid L3
+
+  # What the batteries deliver (positive) or take in (negative).
+  - platform: template
+    id: battery_power
+    name: Battery power
+    unit_of_measurement: W
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: 1s
+    lambda: return amd::battery_watts(id(ct002_main));
+  - platform: template
+    id: battery_out_power
+    internal: true
+    unit_of_measurement: W
+    update_interval: 1s
+    lambda: return std::max(0.0f, id(battery_power).state);
+  - platform: template
+    id: battery_in_power
+    internal: true
+    unit_of_measurement: W
+    update_interval: 1s
+    lambda: return std::max(0.0f, -id(battery_power).state);
+  - platform: wifi_signal
+    id: wifi_rssi
+    name: WiFi signal
+    update_interval: 10s
+  - platform: uptime
+    id: uptime_s
+    name: Uptime
+    update_interval: 10s
+  # Today's battery energy, reset at midnight.
+  - platform: total_daily_energy
+    id: battery_out_today
+    name: Battery out today
+    power_id: battery_out_power
+    unit_of_measurement: kWh
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.001
+  - platform: total_daily_energy
+    id: battery_in_today
+    name: Battery in today
+    power_id: battery_in_power
+    unit_of_measurement: kWh
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.001
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      id: ip_address
+    ssid:
+      id: wifi_ssid_name
+    mac_address:
+      id: wifi_mac
+
+# ── The emulated CT ─────────────────────────────────────────────────────────
+ct002:
+  id: ct002_main
+  power_sensor_l1: grid_l1
+  # REAL CT: add these two.
+  # power_sensor_l2: grid_l2
+  # power_sensor_l3: grid_l3
+  # Above 2500 W of household demand the batteries stop discharging; they
+  # resume below 2000 W.
+  discharge_cutoff: 2500
+  # Bluetooth is on by default: add the board in the Marstek app with "+",
+  # like a real CT.
+
+# ── Screen ──────────────────────────────────────────────────────────────────
+lvgl:
+  displays: [main_display]
+  touchscreens: [main_touch]
+  rotation: ${rotation}
+  # The AXS15231 panel only redraws correctly in full-refresh mode.
+  full_refresh: true
+  bg_color: 0x0e1217
+  text_color: 0xe8ecf1
+  text_font: montserrat_14
+  style_definitions:
+    - id: tile_style
+      bg_color: 0x171d25
+      bg_opa: COVER
+      radius: 8
+      border_width: 0
+      pad_all: 0
+      text_color: 0xe8ecf1
+    - id: key_style
+      text_font: montserrat_12
+      text_color: 0x8793a3
+  pages:
+    # ── Page 1: overview ──────────────────────────────────────────────────
+    - id: overview_page
+      bg_color: 0x0e1217
+      scrollable: false
+      widgets:
+        - label:
+            id: st_meter
+            x: 12
+            y: 6
+            recolor: true
+            text_font: montserrat_12
+            text: "Meter"
+        - label:
+            id: st_battery
+            x: 96
+            y: 6
+            recolor: true
+            text_font: montserrat_12
+            text: "battery"
+        - label:
+            id: st_wifi
+            x: 200
+            y: 6
+            recolor: true
+            text_font: montserrat_12
+            text: "WiFi"
+        - label:
+            id: st_time
+            align: TOP_RIGHT
+            x: -12
+            y: 6
+            text_font: montserrat_12
+            text_color: 0x8793a3
+            text: "--:--"
+        - obj:
+            x: 0
+            y: 26
+            width: 480
+            height: 1
+            bg_color: 0x263040
+            bg_opa: COVER
+            border_width: 0
+            radius: 0
+            clickable: false
+
+        # Hero: the grid, big and colour-coded.
+        - label:
+            id: hero_label
+            x: 12
+            y: 38
+            text_font: montserrat_14
+            text: "GRID"
+        - label:
+            id: hero_value
+            x: 12
+            y: 56
+            text_font: montserrat_44
+            text: "--- W"
+        - label:
+            id: hero_sub
+            x: 12
+            y: 108
+            width: 206
+            long_mode: WRAP
+            text_font: montserrat_14
+            text_color: 0x8793a3
+            text: ""
+
+        # Row 1: house + battery, or a meter warning across both.
+        - obj:
+            id: t_house
+            x: 226
+            y: 36
+            width: 117
+            height: 71
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 9, y: 6, styles: key_style, text: "HOUSE"}
+              - label: {id: v_house, x: 9, y: 22, text_font: montserrat_20, text: "--- W"}
+        - obj:
+            id: t_battery
+            x: 351
+            y: 36
+            width: 117
+            height: 71
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 9, y: 6, styles: key_style, text: "BATTERY"}
+              - label: {id: v_battery, x: 9, y: 22, text_font: montserrat_20, text: "--- W"}
+              - label: {id: s_battery, x: 9, y: 48, text_font: montserrat_12, text_color: 0x8793a3, text: ""}
+        - obj:
+            id: t_warn_meter
+            x: 226
+            y: 36
+            width: 242
+            height: 71
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            hidden: true
+            widgets:
+              - label: {x: 9, y: 6, text_font: montserrat_12, text_color: 0xff7a59, text: "CHECK THE METER"}
+              - label: {id: m_warn_meter, x: 9, y: 24, width: 224, long_mode: WRAP, text_font: montserrat_12, text: ""}
+
+        # Row 2: covers + today, or the cutoff, or a battery warning.
+        - obj:
+            id: t_covers
+            x: 226
+            y: 115
+            width: 117
+            height: 71
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 9, y: 6, styles: key_style, text: "BATTERY COVERS"}
+              - label: {id: v_covers, x: 9, y: 22, text_font: montserrat_20, text: "-- %"}
+              - bar:
+                  id: b_covers
+                  x: 9
+                  y: 54
+                  width: 99
+                  height: 6
+                  min_value: 0
+                  max_value: 100
+                  value: 0
+                  bg_color: 0x263040
+                  bg_opa: COVER
+                  indicator:
+                    bg_color: 0x7fa8ff
+        - obj:
+            id: t_today
+            x: 351
+            y: 115
+            width: 117
+            height: 71
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 9, y: 6, styles: key_style, text: "TODAY"}
+              - label: {id: m_today, x: 9, y: 24, text_font: montserrat_12, text: "out --- kWh\nin --- kWh"}
+        - obj:
+            id: t_cutoff
+            x: 226
+            y: 115
+            width: 242
+            height: 71
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            hidden: true
+            widgets:
+              - label: {x: 9, y: 6, text_font: montserrat_12, text_color: 0xff7a59, text: "\uF04C CUTOFF ACTIVE"}
+              - label: {id: m_cutoff, x: 9, y: 24, width: 224, long_mode: WRAP, text_font: montserrat_12, text: ""}
+        - obj:
+            id: t_warn_battery
+            x: 226
+            y: 115
+            width: 242
+            height: 71
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            hidden: true
+            widgets:
+              - label: {x: 9, y: 6, text_font: montserrat_12, text_color: 0xff7a59, text: "CHECK THE BATTERY"}
+              - label: {id: m_warn_battery, x: 9, y: 24, width: 224, long_mode: WRAP, text_font: montserrat_12, text: ""}
+
+        # The 15-minute trend.
+        - obj:
+            x: 12
+            y: 196
+            width: 456
+            height: 112
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 9, y: 6, styles: key_style, text: "LAST 15 MIN"}
+              - label:
+                  align: TOP_RIGHT
+                  x: -9
+                  y: 6
+                  recolor: true
+                  text_font: montserrat_12
+                  text: "#ffb347 grid#   #7fa8ff battery#"
+              - line:
+                  id: trend_zero
+                  x: 0
+                  y: 22
+                  points: [{x: 0, y: 42}, {x: 455, y: 42}]
+                  line_width: 1
+                  line_color: 0x33404f
+                  line_dash_width: 3
+                  line_dash_gap: 4
+              - line:
+                  id: trend_battery
+                  x: 0
+                  y: 22
+                  points: [{x: 0, y: 42}, {x: 0, y: 42}]
+                  line_width: 2
+                  line_color: 0x7fa8ff
+                  line_rounded: true
+              - line:
+                  id: trend_grid
+                  x: 0
+                  y: 22
+                  points: [{x: 0, y: 42}, {x: 0, y: 42}]
+                  line_width: 2
+                  line_color: 0xffb347
+                  line_rounded: true
+
+        # On top of everything: a tap anywhere opens the details.
+        - obj:
+            x: 0
+            y: 0
+            width: 480
+            height: 320
+            bg_opa: TRANSP
+            border_width: 0
+            on_click:
+              - lvgl.page.show: details_page
+
+    # ── Page 2: details ───────────────────────────────────────────────────
+    - id: details_page
+      bg_color: 0x0e1217
+      scrollable: false
+      widgets:
+        # Behind everything: a tap outside the buttons goes on to the info page.
+        - obj:
+            x: 0
+            y: 0
+            width: 480
+            height: 320
+            bg_opa: TRANSP
+            border_width: 0
+            on_click:
+              - lvgl.page.show: info_page
+        - label: {x: 12, y: 6, text_font: montserrat_12, text_color: 0x8793a3, text: "DETAILS"}
+        - label:
+            id: d_address
+            align: TOP_RIGHT
+            x: -12
+            y: 6
+            text_font: montserrat_12
+            text_color: 0x8793a3
+            text: ""
+        - obj:
+            x: 0
+            y: 26
+            width: 480
+            height: 1
+            bg_color: 0x263040
+            bg_opa: COVER
+            border_width: 0
+            radius: 0
+            clickable: false
+
+        - obj:
+            x: 12
+            y: 36
+            width: 224
+            height: 116
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 10, y: 8, styles: key_style, text: "GRID PER PHASE"}
+              - label: {x: 10, y: 28, text: "L1\nL2\nL3", text_line_space: 6}
+              - label: {id: d_phases, align: TOP_RIGHT, x: -10, y: 28, text_align: RIGHT, text_line_space: 6, text: "-\n-\n-"}
+        - obj:
+            x: 244
+            y: 36
+            width: 224
+            height: 116
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {id: d_battery_title, x: 10, y: 8, styles: key_style, text: "BATTERY"}
+              - label: {x: 10, y: 28, text: "Phase\nDelivers / asked\nLast poll", text_line_space: 6}
+              - label: {id: d_battery, align: TOP_RIGHT, x: -10, y: 28, text_align: RIGHT, text_line_space: 6, text: "-\n-\n-"}
+        - obj:
+            x: 12
+            y: 160
+            width: 224
+            height: 116
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 10, y: 8, styles: key_style, text: "DISCHARGE CUTOFF"}
+              - label: {x: 10, y: 28, text: "Pause above\nResume below\nNow", text_line_space: 6}
+              - label: {id: d_cutoff, align: TOP_RIGHT, x: -10, y: 28, text_align: RIGHT, text_line_space: 6, text: "-\n-\n-"}
+        - obj:
+            id: d_test_card
+            x: 244
+            y: 160
+            width: 224
+            height: 116
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 10, y: 8, styles: key_style, text: "TEST VALUE (until the CT is in)"}
+              - button:
+                  x: 10
+                  y: 44
+                  width: 64
+                  height: 44
+                  bg_color: 0x2a3440
+                  widgets:
+                    - label: {align: CENTER, text_font: montserrat_20, text: "-100"}
+                  on_click:
+                    - number.set:
+                        id: test_power
+                        value: !lambda return std::max(-3000.0f, id(test_power).state - 100.0f);
+              - label: {id: d_test, x: 74, y: 54, width: 76, text_align: CENTER, text_font: montserrat_20, text: "0 W"}
+              - button:
+                  x: 150
+                  y: 44
+                  width: 64
+                  height: 44
+                  bg_color: 0x2a3440
+                  widgets:
+                    - label: {align: CENTER, text_font: montserrat_20, text: "+100"}
+                  on_click:
+                    - number.set:
+                        id: test_power
+                        value: !lambda return std::min(3000.0f, id(test_power).state + 100.0f);
+        - label: {align: BOTTOM_RIGHT, x: -12, y: -10, text_font: montserrat_12, text_color: 0x8793a3, text: "tap for info"}
+
+    # ── Page 3: info ──────────────────────────────────────────────────────
+    - id: info_page
+      bg_color: 0x0e1217
+      scrollable: false
+      widgets:
+        - label: {x: 12, y: 6, text_font: montserrat_12, text_color: 0x8793a3, text: "INFO"}
+        - label: {align: TOP_RIGHT, x: -12, y: 6, text_font: montserrat_12, text_color: 0x8793a3, text: "tap to go back"}
+        - obj:
+            x: 0
+            y: 26
+            width: 480
+            height: 1
+            bg_color: 0x263040
+            bg_opa: COVER
+            border_width: 0
+            radius: 0
+            clickable: false
+        - obj:
+            x: 12
+            y: 36
+            width: 224
+            height: 150
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 10, y: 8, styles: key_style, text: "THIS BOARD"}
+              - label: {x: 10, y: 28, text_font: montserrat_12, text_line_space: 5, text: "Name\nIP\nWi-Fi MAC\nNetwork\nSignal\nUptime"}
+              - label: {id: i_board, align: TOP_RIGHT, x: -10, y: 28, text_align: RIGHT, text_font: montserrat_12, text_line_space: 5, text: "-"}
+        - obj:
+            x: 244
+            y: 36
+            width: 224
+            height: 150
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 10, y: 8, styles: key_style, text: "IN THE MARSTEK APP"}
+              - label: {x: 10, y: 28, text_font: montserrat_12, text_line_space: 5, text: "CT type\nBluetooth\nCT MAC\nBatteries\nESPHome"}
+              - label: {id: i_app, align: TOP_RIGHT, x: -10, y: 28, text_align: RIGHT, text_font: montserrat_12, text_line_space: 5, text: "-"}
+        - obj:
+            x: 12
+            y: 194
+            width: 456
+            height: 116
+            styles: tile_style
+            scrollable: false
+            clickable: false
+            widgets:
+              - label: {x: 10, y: 8, styles: key_style, text: "BATTERIES  (type, MAC, IP, phase)"}
+              - label: {id: i_batteries, x: 10, y: 28, width: 436, text_font: montserrat_12, text_line_space: 5, text: "No battery connected yet."}
+        # On top: a tap anywhere goes back to the overview.
+        - obj:
+            x: 0
+            y: 0
+            width: 480
+            height: 320
+            bg_opa: TRANSP
+            border_width: 0
+            on_click:
+              - lvgl.page.show: overview_page
+
+interval:
+  # Everything on screen, once a second.
+  - interval: 1s
+    then:
+      - lambda: |-
+          auto *ct = id(ct002_main);
+          const uint32_t now = millis();
+          const float grid = id(grid_l1).state;
+          const float battery = id(battery_power).state;
+
+          // Is the meter reading fresh?
+          const auto age = ct->freshest_sensor_age_ms();
+          const bool meter_ok = age.has_value() && *age < ct->max_sensor_age_ms() && !std::isnan(grid);
+          const size_t batteries = ct->reporting_consumer_count();
+          if (batteries > 0 || id(battery_seen_ms) == 0) id(battery_seen_ms) = now;
+          const bool wifi_ok = wifi::global_wifi_component->is_connected();
+          const bool cut = ct->discharge_cutoff_active();
+
+          // Status bar.
+          const char *ok = "#4cd98a \xE2\x80\xA2#";
+          const char *bad = "#ff7a59 \xE2\x80\xA2#";
+          if (id(test_mode)) {
+            amd::text(id(st_meter), std::string("#ffb347 \xE2\x80\xA2# Test meter"));
+          } else {
+            amd::text(id(st_meter), std::string(meter_ok ? ok : bad) + (meter_ok ? " Meter" : " Meter offline"));
+          }
+          amd::text(id(st_battery), batteries > 0
+              ? str_sprintf("%s %u batter%s", ok, (unsigned) batteries, batteries == 1 ? "y" : "ies")
+              : std::string(bad) + " no battery");
+          amd::text(id(st_wifi), std::string(wifi_ok ? ok : bad) + " WiFi");
+          auto t = id(sntp_time).now();
+          amd::text(id(st_time), t.is_valid() ? t.strftime("%H:%M") : std::string("--:--"));
+
+          // Hero: the grid.
+          if (!meter_ok) {
+            amd::text(id(hero_label), "NO READING");
+            amd::color(id(hero_label), amd::MUTED);
+            amd::text(id(hero_value), "--- W");
+            amd::color(id(hero_value), amd::MUTED);
+            amd::text(id(hero_sub), id(test_mode) ? "" : "CT not answering");
+          } else {
+            const bool importing = grid > amd::BALANCED_W;
+            const bool exporting = grid < -amd::BALANCED_W;
+            const uint32_t c = importing ? amd::IMPORT : exporting ? amd::EXPORT : amd::BALANCED;
+            amd::text(id(hero_label), importing ? "IMPORTING" : exporting ? "EXPORTING" : "BALANCED");
+            amd::color(id(hero_label), c);
+            amd::text(id(hero_value), amd::watts(std::fabs(grid)));
+            amd::color(id(hero_value), c);
+            amd::text(id(hero_sub), grid < 0 ? "to the grid" : "from the grid");
+          }
+
+          // Row 1: house + battery, or the meter warning.
+          const bool warn_meter = !meter_ok && !id(test_mode);
+          amd::show(id(t_house), !warn_meter);
+          amd::show(id(t_battery), !warn_meter);
+          amd::show(id(t_warn_meter), warn_meter);
+          if (warn_meter) {
+            amd::tile(id(t_warn_meter), true);
+            amd::text(id(m_warn_meter), "CT at ${ct_ip} is not answering.\nIs it powered and on Wi-Fi?");
+          }
+          const float house = grid + battery;
+          amd::text(id(v_house), meter_ok ? amd::watts(house) : std::string("--- W"));
+          amd::text(id(v_battery), amd::watts(battery));
+          amd::tile(id(t_battery), cut);
+          if (cut) {
+            amd::color(id(v_battery), amd::WARN);
+            amd::text(id(s_battery), "paused");
+            amd::color(id(s_battery), amd::WARN);
+          } else if (battery > amd::IDLE_W) {
+            amd::color(id(v_battery), amd::BATTERY);
+            amd::text(id(s_battery), "discharging");
+            amd::color(id(s_battery), amd::MUTED);
+          } else if (battery < -amd::IDLE_W) {
+            amd::color(id(v_battery), amd::EXPORT);
+            amd::text(id(s_battery), "charging");
+            amd::color(id(s_battery), amd::MUTED);
+          } else {
+            amd::color(id(v_battery), amd::MUTED);
+            amd::text(id(s_battery), batteries > 0 ? "idle" : "not connected");
+            amd::color(id(s_battery), amd::MUTED);
+          }
+
+          // Row 2: a battery warning, the cutoff, or covers + today.
+          const bool warn_battery = batteries == 0 && now - id(battery_seen_ms) > 5 * 60 * 1000;
+          amd::show(id(t_warn_battery), warn_battery);
+          amd::show(id(t_cutoff), !warn_battery && cut);
+          amd::show(id(t_covers), !warn_battery && !cut);
+          amd::show(id(t_today), !warn_battery && !cut);
+          if (warn_battery) {
+            amd::tile(id(t_warn_battery), true);
+            amd::text(id(m_warn_battery), str_sprintf("No battery has asked for %u min.\nIs this CT selected in the app?",
+                                                      (unsigned) ((now - id(battery_seen_ms)) / 60000)));
+          }
+          if (cut) {
+            amd::tile(id(t_cutoff), true);
+            amd::text(id(m_cutoff), "House above " + amd::watts(ct->discharge_cutoff()) +
+                                    ".\nBattery resumes below " + amd::watts(ct->discharge_cutoff_resume()) + ".");
+          }
+          const float covers = (house > 0.0f && battery > 0.0f) ? std::min(100.0f, battery / house * 100.0f) : 0.0f;
+          amd::text(id(v_covers), str_sprintf("%.0f %%", covers));
+          lv_bar_set_value(amd::obj(id(b_covers)), (int32_t) covers, LV_ANIM_OFF);
+          amd::text(id(m_today), "out " + amd::kwh(id(battery_out_today).state) +
+                                 "\nin " + amd::kwh(id(battery_in_today).state));
+
+          // Page 2.
+          const std::string ip = id(ip_address).state;
+          amd::text(id(d_address), ip.empty() ? std::string("") : ip + "/astrameter");
+          const auto grid_power = ct->latest_grid_power();
+          std::string phases;
+          for (size_t i = 0; i < 3; ++i) {
+            phases += (i < grid_power.size() ? amd::watts(grid_power[i]) : std::string("-"));
+            if (i < 2) phases += "\n";
+          }
+          amd::text(id(d_phases), phases);
+          const auto ids = ct->reporting_consumer_ids();
+          if (ids.empty()) {
+            amd::text(id(d_battery_title), "BATTERY");
+            amd::text(id(d_battery), "-\n-\n-");
+          } else {
+            const auto s = ct->snapshot_consumer(ids.front());
+            const float asked = s.target[0] + s.target[1] + s.target[2];
+            const double poll_age = now / 1000.0 - s.timestamp;
+            amd::text(id(d_battery_title), "BATTERY \xC2\xB7 " + s.device_type +
+                                           (ids.size() > 1 ? str_sprintf(" (+%u)", (unsigned) ids.size() - 1) : ""));
+            amd::text(id(d_battery), str_sprintf("%s\n%.0f / %.0f W\n%.0f s ago",
+                                                 (s.phase.empty() || s.phase == "0") ? "detecting" : s.phase.c_str(),
+                                                 s.reported_power, asked, poll_age < 0 ? 0.0 : poll_age));
+          }
+          if (ct->discharge_cutoff() > 0.0f) {
+            amd::text(id(d_cutoff), amd::watts(ct->discharge_cutoff()) + "\n" + amd::watts(ct->discharge_cutoff_resume()) +
+                                    "\n" + (cut ? "ACTIVE" : "ready"));
+          } else {
+            amd::text(id(d_cutoff), "off\n-\n-");
+          }
+          amd::show(id(d_test_card), id(test_mode));
+
+          // Page 3.
+          {
+            std::string ssid = id(wifi_ssid_name).state;
+            if (ssid.size() > 18) ssid = ssid.substr(0, 17) + "~";
+            const float rssi = id(wifi_rssi).state;
+            const uint32_t up = std::isnan(id(uptime_s).state) ? 0 : (uint32_t) id(uptime_s).state;
+            amd::text(id(i_board), std::string("astrameter-display\n") + (ip.empty() ? std::string("-") : ip) + "\n" +
+                                   id(wifi_mac).state + "\n" + (ssid.empty() ? std::string("-") : ssid) + "\n" +
+                                   (std::isnan(rssi) ? std::string("-") : str_sprintf("%.0f dBm", rssi)) + "\n" +
+                                   str_sprintf("%ud %02uh %02um", (unsigned) (up / 86400), (unsigned) (up / 3600 % 24),
+                                               (unsigned) (up / 60 % 60)));
+            const std::string &type = ct->ct_type();
+            const std::string mac = ct->app_mac();
+            const std::string ble = mac.size() >= 4
+                ? std::string(type == "HME-3" ? "MST-SMR_" : "MST-TPM_") + mac.substr(mac.size() - 4)
+                : std::string("-");
+            amd::text(id(i_app), (type == "HME-3" ? std::string("CT003 (HME-3)") : "CT002 (" + type + ")") + "\n" +
+                                 ble + "\n" + (mac.empty() ? std::string("-") : mac) + "\n" +
+                                 str_sprintf("%u", (unsigned) batteries) + "\n" + ESPHOME_VERSION);
+            std::string list;
+            for (const auto &cid : ids) {
+              const auto b = ct->snapshot_consumer(cid);
+              list += b.device_type + "   " + cid + "   " + b.last_ip + "   phase " +
+                      ((b.phase.empty() || b.phase == "0") ? std::string("detecting") : b.phase) + "\n";
+            }
+            amd::text(id(i_batteries), list.empty() ? std::string("No battery connected yet.") : list);
+          }
+          amd::text(id(d_test), amd::watts(id(test_power).state));
+
+  # The trend: one sample every 10 s, 15 minutes on screen.
+  - interval: 10s
+    then:
+      - lambda: |-
+          amd::trend().push(id(grid_l1).state, id(battery_power).state);
+          amd::draw_trend(id(trend_grid), id(trend_battery), id(trend_zero));

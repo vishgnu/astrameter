@@ -1,0 +1,6 @@
+# Never commit these: secrets.yaml holds the Wi-Fi and OTA passwords, and the
+# built firmware has them compiled in.
+secrets.yaml
+firmware/
+.esphome/
+.venv-flash/
