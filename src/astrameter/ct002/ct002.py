@@ -78,6 +78,16 @@ WILDCARD_CT_MAC = "000000000000"
 # input deadband until the pair is ~200 W apart, i.e. ~100 W each way.
 PEAKSHAVING_IDLE_BAND_W = 100.0
 
+# Once the discharge cutoff has stopped the batteries, the least time (s) it
+# holds them before demand may release it (see CT002._discharge_cutoff).  When
+# the batteries step back, their fresh output reaches us before the meter shows
+# the grid taking over, so for a few seconds demand reads low by what they had
+# been delivering; without the hold that dip releases the cutoff at once.
+DISCHARGE_CUTOFF_MIN_HOLD_SECONDS = 30.0
+
+# The resume level's default distance below the cutoff, as a fraction of it.
+DISCHARGE_CUTOFF_DEFAULT_HYSTERESIS = 0.2
+
 # Cross-talk aggregation buckets, mirroring the real CT (see
 # docs/ct002-ct003-protocol.md): one per phase, plus ``x`` for
 # unassigned/inspection ("0") reporters and ``ABC`` for combined-mode
@@ -507,6 +517,8 @@ class CT002:
         active_control: bool = True,
         balancer: BalancerConfig | None = None,
         peakshaving_threshold: float = 0.0,
+        discharge_cutoff: float = 0.0,
+        discharge_cutoff_hysteresis: float | None = None,
         saturation_detection: bool = True,
         saturation_alpha: float = 0.15,
         min_target_for_saturation: float = 20,
@@ -526,6 +538,12 @@ class CT002:
         self.debug_status = debug_status
         self.active_control = active_control
         self.peakshaving_threshold = 0.0
+        # Household demand (W) above which the batteries stop discharging; 0 =
+        # off.  It releases once demand is back below discharge_cutoff_resume.
+        self.discharge_cutoff = max(0.0, discharge_cutoff)
+        self.discharge_cutoff_hysteresis = discharge_cutoff_hysteresis
+        # When the cutoff engaged, or None while it is released.
+        self._cutoff_since: float | None = None
         self.before_send: (
             Callable[[tuple, CT002Request, str], Awaitable[list[float] | None]] | None
         ) = None
@@ -1016,17 +1034,7 @@ class CT002:
         """
         if self.peakshaving_threshold <= 0:
             return total, False
-        now = self._clock()
-        steered = [
-            parse_int(c.power, 0)
-            for c in self._consumers.values()
-            if c.timestamp > 0
-            and c.phase in STEERED_PHASES
-            and c.active
-            and c.participates
-            and not c.manual_enabled
-            and not self._consumer_expired(c, now)
-        ]
+        steered = self._steered_powers()
         steered_power = sum(steered)
         household_demand = total + steered_power
         if household_demand <= 0:
@@ -1037,6 +1045,81 @@ class CT002:
             and min(steered, default=0) < 0 < max(steered, default=0)
         )
         return total - min(household_demand, self.peakshaving_threshold), hold
+
+    @property
+    def discharge_cutoff_resume(self) -> float:
+        """Household demand (W) below which the discharge cutoff releases."""
+        hysteresis = (
+            self.discharge_cutoff * DISCHARGE_CUTOFF_DEFAULT_HYSTERESIS
+            if self.discharge_cutoff_hysteresis is None
+            else max(0.0, self.discharge_cutoff_hysteresis)
+        )
+        return max(0.0, self.discharge_cutoff - hysteresis)
+
+    def _steered_powers(self) -> list[int]:
+        """What each battery the balancer steers is delivering right now.
+
+        A battery on a manual setpoint, paused, opted out of control, still
+        detecting its phase or gone silent is not ours to move, so it is left
+        out: its output lowers household demand the way solar does.
+        """
+        now = self._clock()
+        return [
+            parse_int(c.power, 0)
+            for c in self._consumers.values()
+            if c.timestamp > 0
+            and c.phase in STEERED_PHASES
+            and c.active
+            and c.participates
+            and not c.manual_enabled
+            and not self._consumer_expired(c, now)
+        ]
+
+    def _discharge_cutoff(self, total: float) -> tuple[float, bool]:
+        """Stop the batteries while household demand is above discharge_cutoff.
+
+        For a large load the batteries should leave to the grid, such as an
+        electric water heater: covering a few hundred watts of it would drain
+        them for little.  Returns the grid total handed to the balancer and
+        whether the cutoff holds.  While it holds, that total is what drives
+        the steered batteries back to 0 W, and peak shaving is skipped.
+
+        Demand is reconstructed as in _peakshaving, the grid reading plus what
+        the steered batteries deliver, so the batteries stepping back does not
+        by itself release the cutoff: the grid takes over what they drop.  It
+        releases once demand is below discharge_cutoff_resume and it has held
+        for DISCHARGE_CUTOFF_MIN_HOLD_SECONDS.
+        """
+        if self.discharge_cutoff <= 0:
+            return total, False
+        demand = total + sum(self._steered_powers())
+        now = self._clock()
+        device = self._device_id or "(default)"
+        if self._cutoff_since is None:
+            if demand <= self.discharge_cutoff:
+                return total, False
+            self._cutoff_since = now
+            logger.info(
+                "Discharge cutoff: household demand %.0fW is above %.0fW, "
+                "stopping the batteries for %s",
+                demand,
+                self.discharge_cutoff,
+                device,
+            )
+        elif (
+            demand < self.discharge_cutoff_resume
+            and now - self._cutoff_since >= DISCHARGE_CUTOFF_MIN_HOLD_SECONDS
+        ):
+            self._cutoff_since = None
+            logger.info(
+                "Discharge cutoff: household demand %.0fW is below %.0fW, "
+                "resuming the batteries for %s",
+                demand,
+                self.discharge_cutoff_resume,
+                device,
+            )
+            return total, False
+        return total - demand, True
 
     def _probe_output(self) -> float:
         """What batteries still detecting their phase report they put out.
@@ -1101,7 +1184,10 @@ class CT002:
             for cid, c in self._consumers.items()
             if c.timestamp > 0 and c.phase in STEERED_PHASES
         }
-        total, hold_at_zero = self._peakshaving(total)
+        total, cut_off = self._discharge_cutoff(total)
+        hold_at_zero = False
+        if not cut_off:
+            total, hold_at_zero = self._peakshaving(total)
         # A consumer that opted out via the request's "participate" flag is
         # treated as inactive: active control excludes it from the distribution
         # pool (it isn't driven), mirroring the aggregation exclusion above.

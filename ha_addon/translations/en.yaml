@@ -32,6 +32,12 @@ configuration:
   peakshaving_threshold:
     name: Peak Shaving Threshold
     description: "For tariffs that bill on peak demand (e.g. the Belgian capacity tariff): the batteries only cover net household demand above this many watts. Below it they stay idle instead of covering everyday load, while solar surplus still charges them. Set to 0 to disable (default); up to 10000. Also adjustable live from the dashboard or Home Assistant. Only applies to CT002/CT003 device types with active control."
+  discharge_cutoff:
+    name: Discharge Cutoff
+    description: "Household demand (in watts) above which the batteries stop discharging and leave the load to the grid, for a large load such as an electric water heater. They resume once demand is back below this minus Discharge Cutoff Hysteresis. Demand counts what the batteries deliver, so them stepping back does not resume them by itself. Takes precedence over peak shaving. Set to 0 to disable (default); up to 50000. Only applies to CT002/CT003 device types with active control."
+  discharge_cutoff_hysteresis:
+    name: Discharge Cutoff Hysteresis
+    description: "How many watts below the Discharge Cutoff household demand must fall before the batteries resume, so a load switching around the cutoff doesn't start and stop them. Example: a cutoff of 2500 and 1000 here stop them above 2500 W and resume them below 1500 W. Leave empty for 20% of the cutoff (default). Only applies to CT002/CT003 device types."
   min_efficient_power:
     name: Min Efficient Power
     description: "Minimum watts each active battery should handle. At low demand, excess batteries are idled so the remaining ones stay above this threshold and operate more efficiently. Set to 0 to disable (default). Example: 2 batteries, 200 W demand, threshold 150 — one battery gets 200 W, the other idles. Only applies to CT002/CT003 device types."

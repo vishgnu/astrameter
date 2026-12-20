@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Added** a discharge cutoff: while household demand is above a set level, for example while an electric water heater runs, the batteries stop discharging and resume once it drops again. Set `DISCHARGE_CUTOFF` under `[CT002]`.
+
 - **Fixed** Modbus TCP power meters getting stuck on stale readings after a timeout; AstraMeter now reconnects automatically and resumes reading fresh values when the meter responds again. ([#786](https://github.com/tomquist/astrameter/pull/786))
 
 - **Added** the Shelly Pro EM-50 as a power source, so AstraMeter can read it directly instead of through Home Assistant: set `TYPE = PROEM50` under `[SHELLY]` ([#781](https://github.com/tomquist/astrameter/pull/781)).

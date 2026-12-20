@@ -297,6 +297,24 @@ export const OPTION_META: Record<string, OptionMeta> = {
       "while solar surplus still charges them. 0 turns it off.",
     placeholder: "0",
   },
+  discharge_cutoff: {
+    label: "Discharge cutoff (W)",
+    group: CONTROL,
+    help:
+      "While household demand is above this, the batteries stop discharging " +
+      "and leave the load to the grid, e.g. while an electric water heater " +
+      "runs. Takes precedence over peak shaving. 0 turns it off.",
+    placeholder: "0",
+  },
+  discharge_cutoff_hysteresis: {
+    label: "Discharge cutoff hysteresis (W)",
+    group: CONTROL,
+    help:
+      "How far below the cutoff demand must fall before the batteries " +
+      "resume. Cutoff 2500 with 1000 here: they stop above 2500 W and " +
+      "resume below 1500 W.",
+    placeholder: "(20% of the cutoff)",
+  },
   fair_distribution: {
     label: "Share load between batteries",
     group: CONTROL,

@@ -960,6 +960,8 @@ export const CT_BASIC: Field[] = [
 export const CT_ACTIVE: Field[] = [
   { key: "ACTIVE_CONTROL", ey: "active_control", label: "Active control", help: "On (default): the emulator smooths the reading, splits the target across batteries and balances them. Off: relay raw readings and let batteries decide.", type: "select", default: "", options: [{ value: "", label: "Default (on)" }, { value: "True", label: "On" }, { value: "False", label: "Off" }] },
   { key: "PEAKSHAVING_THRESHOLD", ey: "peakshaving_threshold", label: "Peak shaving threshold (W)", help: "For tariffs that bill on peak demand: the batteries only cover net demand above this. Below it they stay idle instead of covering everyday load; solar surplus still charges them. 0 = off. Adjustable live from the dashboard or Home Assistant.", type: "number", placeholder: "0" },
+  { key: "DISCHARGE_CUTOFF", ey: "discharge_cutoff", label: "Discharge cutoff (W)", help: "For a large load the batteries should leave to the grid, such as an electric water heater: while household demand is above this, the batteries stop discharging. Takes precedence over peak shaving. 0 = off.", type: "number", placeholder: "0" },
+  { key: "DISCHARGE_CUTOFF_HYSTERESIS", ey: "discharge_cutoff_hysteresis", label: "Discharge cutoff hysteresis (W)", help: "How far below the cutoff demand must fall before the batteries resume. Cutoff 2500 with 1000 here: they stop above 2500 W and resume below 1500 W. Empty = 20% of the cutoff.", type: "number", placeholder: "(20% of the cutoff)" },
 ];
 
 export const CT_BALANCER: Field[] = [
