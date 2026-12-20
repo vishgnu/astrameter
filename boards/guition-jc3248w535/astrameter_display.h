@@ -85,8 +85,8 @@ inline float battery_watts(esphome::ct002::CT002Component *ct) {
 
 // ── 15-minute trend: one sample every 10 s ────────────────────────────────
 constexpr size_t TREND_POINTS = 90;
-constexpr int PLOT_W = 456;
-constexpr int PLOT_H = 84;
+constexpr int PLOT_W = 296;
+constexpr int PLOT_H = 150;
 
 struct Trend {
   std::array<float, TREND_POINTS> grid{};

@@ -1,5 +1,5 @@
 # AstraMeter on a Guition JC3248W535 (3.5" touch, ESP32-S3, 16 MB flash,
-# 8 MB PSRAM), in landscape: emulates a CT002 for the Marstek batteries and
+# 8 MB PSRAM), in portrait: emulates a CT002 for the Marstek batteries and
 # shows where the house's power comes from. Layout as in preview.html.
 #
 # Page 1 (overview): grid import/export, house, battery, how much of the house
@@ -17,8 +17,9 @@
 # AstraMeter's own dashboard: http://astrameter-display.local/astrameter
 
 substitutions:
-  # 90 or 270: which way round the board hangs. Flip if the screen is upside down.
-  rotation: "90"
+  # 0 or 180 (portrait), 90 or 270 (landscape): which way round the board hangs.
+  # The pages are laid out for portrait.
+  rotation: "180"
   # REAL CT: the CT's fixed IP address.
   ct_ip: "192.168.178.50"
 
@@ -246,14 +247,14 @@ lvgl:
             text: "Meter"
         - label:
             id: st_battery
-            x: 96
+            x: 100
             y: 6
             recolor: true
             text_font: montserrat_12
             text: "battery"
         - label:
             id: st_wifi
-            x: 200
+            x: 182
             y: 6
             recolor: true
             text_font: montserrat_12
@@ -269,7 +270,7 @@ lvgl:
         - obj:
             x: 0
             y: 26
-            width: 480
+            width: 320
             height: 1
             bg_color: 0x263040
             bg_opa: COVER
@@ -294,7 +295,7 @@ lvgl:
             id: hero_sub
             x: 12
             y: 108
-            width: 206
+            width: 296
             long_mode: WRAP
             text_font: montserrat_14
             text_color: 0x8793a3
@@ -303,9 +304,9 @@ lvgl:
         # Row 1: house + battery, or a meter warning across both.
         - obj:
             id: t_house
-            x: 226
-            y: 36
-            width: 117
+            x: 12
+            y: 130
+            width: 142
             height: 71
             styles: tile_style
             scrollable: false
@@ -315,9 +316,9 @@ lvgl:
               - label: {id: v_house, x: 9, y: 22, text_font: montserrat_20, text: "--- W"}
         - obj:
             id: t_battery
-            x: 351
-            y: 36
-            width: 117
+            x: 166
+            y: 130
+            width: 142
             height: 71
             styles: tile_style
             scrollable: false
@@ -328,9 +329,9 @@ lvgl:
               - label: {id: s_battery, x: 9, y: 48, text_font: montserrat_12, text_color: 0x8793a3, text: ""}
         - obj:
             id: t_warn_meter
-            x: 226
-            y: 36
-            width: 242
+            x: 12
+            y: 130
+            width: 296
             height: 71
             styles: tile_style
             scrollable: false
@@ -338,14 +339,14 @@ lvgl:
             hidden: true
             widgets:
               - label: {x: 9, y: 6, text_font: montserrat_12, text_color: 0xff7a59, text: "CHECK THE METER"}
-              - label: {id: m_warn_meter, x: 9, y: 24, width: 224, long_mode: WRAP, text_font: montserrat_12, text: ""}
+              - label: {id: m_warn_meter, x: 9, y: 24, width: 278, long_mode: WRAP, text_font: montserrat_12, text: ""}
 
         # Row 2: covers + today, or the cutoff, or a battery warning.
         - obj:
             id: t_covers
-            x: 226
-            y: 115
-            width: 117
+            x: 12
+            y: 209
+            width: 142
             height: 71
             styles: tile_style
             scrollable: false
@@ -357,7 +358,7 @@ lvgl:
                   id: b_covers
                   x: 9
                   y: 54
-                  width: 99
+                  width: 124
                   height: 6
                   min_value: 0
                   max_value: 100
@@ -368,9 +369,9 @@ lvgl:
                     bg_color: 0x7fa8ff
         - obj:
             id: t_today
-            x: 351
-            y: 115
-            width: 117
+            x: 166
+            y: 209
+            width: 142
             height: 71
             styles: tile_style
             scrollable: false
@@ -380,9 +381,9 @@ lvgl:
               - label: {id: m_today, x: 9, y: 24, text_font: montserrat_12, text: "out --- kWh\nin --- kWh"}
         - obj:
             id: t_cutoff
-            x: 226
-            y: 115
-            width: 242
+            x: 12
+            y: 209
+            width: 296
             height: 71
             styles: tile_style
             scrollable: false
@@ -390,12 +391,12 @@ lvgl:
             hidden: true
             widgets:
               - label: {x: 9, y: 6, text_font: montserrat_12, text_color: 0xff7a59, text: "\uF04C CUTOFF ACTIVE"}
-              - label: {id: m_cutoff, x: 9, y: 24, width: 224, long_mode: WRAP, text_font: montserrat_12, text: ""}
+              - label: {id: m_cutoff, x: 9, y: 24, width: 278, long_mode: WRAP, text_font: montserrat_12, text: ""}
         - obj:
             id: t_warn_battery
-            x: 226
-            y: 115
-            width: 242
+            x: 12
+            y: 209
+            width: 296
             height: 71
             styles: tile_style
             scrollable: false
@@ -403,14 +404,14 @@ lvgl:
             hidden: true
             widgets:
               - label: {x: 9, y: 6, text_font: montserrat_12, text_color: 0xff7a59, text: "CHECK THE BATTERY"}
-              - label: {id: m_warn_battery, x: 9, y: 24, width: 224, long_mode: WRAP, text_font: montserrat_12, text: ""}
+              - label: {id: m_warn_battery, x: 9, y: 24, width: 278, long_mode: WRAP, text_font: montserrat_12, text: ""}
 
         # The 15-minute trend.
         - obj:
             x: 12
-            y: 196
-            width: 456
-            height: 112
+            y: 290
+            width: 296
+            height: 178
             styles: tile_style
             scrollable: false
             clickable: false
@@ -427,7 +428,7 @@ lvgl:
                   id: trend_zero
                   x: 0
                   y: 22
-                  points: [{x: 0, y: 42}, {x: 455, y: 42}]
+                  points: [{x: 0, y: 75}, {x: 295, y: 75}]
                   line_width: 1
                   line_color: 0x33404f
                   line_dash_width: 3
@@ -436,7 +437,7 @@ lvgl:
                   id: trend_battery
                   x: 0
                   y: 22
-                  points: [{x: 0, y: 42}, {x: 0, y: 42}]
+                  points: [{x: 0, y: 75}, {x: 0, y: 75}]
                   line_width: 2
                   line_color: 0x7fa8ff
                   line_rounded: true
@@ -444,7 +445,7 @@ lvgl:
                   id: trend_grid
                   x: 0
                   y: 22
-                  points: [{x: 0, y: 42}, {x: 0, y: 42}]
+                  points: [{x: 0, y: 75}, {x: 0, y: 75}]
                   line_width: 2
                   line_color: 0xffb347
                   line_rounded: true
@@ -453,8 +454,8 @@ lvgl:
         - obj:
             x: 0
             y: 0
-            width: 480
-            height: 320
+            width: 320
+            height: 480
             bg_opa: TRANSP
             border_width: 0
             on_click:
@@ -469,8 +470,8 @@ lvgl:
         - obj:
             x: 0
             y: 0
-            width: 480
-            height: 320
+            width: 320
+            height: 480
             bg_opa: TRANSP
             border_width: 0
             on_click:
@@ -487,7 +488,7 @@ lvgl:
         - obj:
             x: 0
             y: 26
-            width: 480
+            width: 320
             height: 1
             bg_color: 0x263040
             bg_opa: COVER
@@ -498,8 +499,8 @@ lvgl:
         - obj:
             x: 12
             y: 36
-            width: 224
-            height: 116
+            width: 296
+            height: 98
             styles: tile_style
             scrollable: false
             clickable: false
@@ -508,10 +509,10 @@ lvgl:
               - label: {x: 10, y: 28, text: "L1\nL2\nL3", text_line_space: 6}
               - label: {id: d_phases, align: TOP_RIGHT, x: -10, y: 28, text_align: RIGHT, text_line_space: 6, text: "-\n-\n-"}
         - obj:
-            x: 244
-            y: 36
-            width: 224
-            height: 116
+            x: 12
+            y: 142
+            width: 296
+            height: 98
             styles: tile_style
             scrollable: false
             clickable: false
@@ -521,9 +522,9 @@ lvgl:
               - label: {id: d_battery, align: TOP_RIGHT, x: -10, y: 28, text_align: RIGHT, text_line_space: 6, text: "-\n-\n-"}
         - obj:
             x: 12
-            y: 160
-            width: 224
-            height: 116
+            y: 248
+            width: 296
+            height: 98
             styles: tile_style
             scrollable: false
             clickable: false
@@ -533,10 +534,10 @@ lvgl:
               - label: {id: d_cutoff, align: TOP_RIGHT, x: -10, y: 28, text_align: RIGHT, text_line_space: 6, text: "-\n-\n-"}
         - obj:
             id: d_test_card
-            x: 244
-            y: 160
-            width: 224
-            height: 116
+            x: 12
+            y: 354
+            width: 296
+            height: 98
             styles: tile_style
             scrollable: false
             clickable: false
@@ -544,9 +545,9 @@ lvgl:
               - label: {x: 10, y: 8, styles: key_style, text: "TEST VALUE (until the CT is in)"}
               - button:
                   x: 10
-                  y: 44
-                  width: 64
-                  height: 44
+                  y: 40
+                  width: 80
+                  height: 46
                   bg_color: 0x2a3440
                   widgets:
                     - label: {align: CENTER, text_font: montserrat_20, text: "-100"}
@@ -554,12 +555,12 @@ lvgl:
                     - number.set:
                         id: test_power
                         value: !lambda return std::max(-3000.0f, id(test_power).state - 100.0f);
-              - label: {id: d_test, x: 74, y: 54, width: 76, text_align: CENTER, text_font: montserrat_20, text: "0 W"}
+              - label: {id: d_test, x: 100, y: 52, width: 96, text_align: CENTER, text_font: montserrat_20, text: "0 W"}
               - button:
-                  x: 150
-                  y: 44
-                  width: 64
-                  height: 44
+                  x: 206
+                  y: 40
+                  width: 80
+                  height: 46
                   bg_color: 0x2a3440
                   widgets:
                     - label: {align: CENTER, text_font: montserrat_20, text: "+100"}
@@ -579,7 +580,7 @@ lvgl:
         - obj:
             x: 0
             y: 26
-            width: 480
+            width: 320
             height: 1
             bg_color: 0x263040
             bg_opa: COVER
@@ -589,7 +590,7 @@ lvgl:
         - obj:
             x: 12
             y: 36
-            width: 224
+            width: 296
             height: 150
             styles: tile_style
             scrollable: false
@@ -599,10 +600,10 @@ lvgl:
               - label: {x: 10, y: 28, text_font: montserrat_12, text_line_space: 5, text: "Name\nIP\nWi-Fi MAC\nNetwork\nSignal\nUptime"}
               - label: {id: i_board, align: TOP_RIGHT, x: -10, y: 28, text_align: RIGHT, text_font: montserrat_12, text_line_space: 5, text: "-"}
         - obj:
-            x: 244
-            y: 36
-            width: 224
-            height: 150
+            x: 12
+            y: 194
+            width: 296
+            height: 130
             styles: tile_style
             scrollable: false
             clickable: false
@@ -612,21 +613,21 @@ lvgl:
               - label: {id: i_app, align: TOP_RIGHT, x: -10, y: 28, text_align: RIGHT, text_font: montserrat_12, text_line_space: 5, text: "-"}
         - obj:
             x: 12
-            y: 194
-            width: 456
-            height: 116
+            y: 332
+            width: 296
+            height: 136
             styles: tile_style
             scrollable: false
             clickable: false
             widgets:
               - label: {x: 10, y: 8, styles: key_style, text: "BATTERIES  (type, MAC, IP, phase)"}
-              - label: {id: i_batteries, x: 10, y: 28, width: 436, text_font: montserrat_12, text_line_space: 5, text: "No battery connected yet."}
+              - label: {id: i_batteries, x: 10, y: 28, width: 276, text_font: montserrat_12, text_line_space: 5, text: "No battery connected yet."}
         # On top: a tap anywhere goes back to the overview.
         - obj:
             x: 0
             y: 0
-            width: 480
-            height: 320
+            width: 320
+            height: 480
             bg_opa: TRANSP
             border_width: 0
             on_click:
@@ -790,8 +791,9 @@ interval:
             std::string list;
             for (const auto &cid : ids) {
               const auto b = ct->snapshot_consumer(cid);
-              list += b.device_type + "   " + cid + "   " + b.last_ip + "   phase " +
-                      ((b.phase.empty() || b.phase == "0") ? std::string("detecting") : b.phase) + "\n";
+              list += b.device_type + "   phase " +
+                      ((b.phase.empty() || b.phase == "0") ? std::string("detecting") : b.phase) + "\n" +
+                      cid + "   " + b.last_ip + "\n";
             }
             amd::text(id(i_batteries), list.empty() ? std::string("No battery connected yet.") : list);
           }
