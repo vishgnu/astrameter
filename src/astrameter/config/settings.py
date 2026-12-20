@@ -156,6 +156,10 @@ class CtSettings:
     # Active control / balancing.
     active_control: bool = True
     peakshaving_threshold: float = 0.0
+    # Household demand (W) above which the batteries stop discharging, and how
+    # far below it demand must fall to resume them (``None`` = 20% of it).
+    discharge_cutoff: float = 0.0
+    discharge_cutoff_hysteresis: float | None = None
     fair_distribution: bool = True
     balance_gain: float = 0.2
     balance_deadband: int = 25

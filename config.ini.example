@@ -113,6 +113,16 @@ THROTTLE_INTERVAL = 0
 ## charges them. 0 disables it (default); 0-10000. Adjustable live from the
 ## dashboard or Home Assistant. Needs ACTIVE_CONTROL.
 # PEAKSHAVING_THRESHOLD = 0
+## --- Discharge cutoff ---
+## For a large load the batteries should leave to the grid, such as an
+## electric water heater: while household demand is above this many watts the
+## batteries stop discharging. They resume once demand is back below the
+## cutoff minus DISCHARGE_CUTOFF_HYSTERESIS (unset: 20% of the cutoff). Demand
+## counts what the batteries deliver, so them stepping back does not resume
+## them by itself. Takes precedence over peak shaving. 0 disables it
+## (default); 0-50000. Needs ACTIVE_CONTROL.
+# DISCHARGE_CUTOFF = 0
+# DISCHARGE_CUTOFF_HYSTERESIS = 500
 
 ## --- Fair distribution (multi-battery balancing) ---
 ## Adjust each battery's target so they share the load evenly.

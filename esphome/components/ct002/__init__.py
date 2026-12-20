@@ -95,6 +95,8 @@ CONF_WIFI_RSSI = "wifi_rssi"
 CONF_UDP_PORT = "udp_port"
 CONF_ACTIVE_CONTROL = "active_control"
 CONF_PEAKSHAVING_THRESHOLD = "peakshaving_threshold"
+CONF_DISCHARGE_CUTOFF = "discharge_cutoff"
+CONF_DISCHARGE_CUTOFF_HYSTERESIS = "discharge_cutoff_hysteresis"
 CONF_MAX_SENSOR_AGE = "max_sensor_age"
 CONF_CONSUMER_TTL = "consumer_ttl"
 CONF_DEDUPE_WINDOW = "dedupe_window"
@@ -151,6 +153,9 @@ CONF_MAX_DISCHARGE_POWER = "max_discharge_power"
 # Upper bound of a per-battery power setting (W): a three-phase connection on
 # the default 16 A fuse. Mirrors BATTERY_POWER_MAX in controls.{h,py}.
 BATTERY_POWER_MAX = 3 * 230.0 * 16.0
+# The highest discharge cutoff accepted: household demand, so well past what one
+# battery delivers. Mirrors the bound in web_config.py and the add-on schema.
+DISCHARGE_CUTOFF_MAX = 50000.0
 CONF_GRID_PREDICT_TRUST = "grid_predict_trust"
 CONF_CONCENTRATE_DEADBAND = "concentrate_deadband"
 CONF_IMPORT_TRIM_W = "import_trim_w"
@@ -1158,6 +1163,15 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_PEAKSHAVING_THRESHOLD, default=0.0): cv.float_range(
                 min=0.0, max=10000.0
             ),
+            # Household demand above which the batteries stop discharging, e.g.
+            # while an electric water heater runs. 0 = off.
+            cv.Optional(CONF_DISCHARGE_CUTOFF, default=0.0): cv.float_range(
+                min=0.0, max=DISCHARGE_CUTOFF_MAX
+            ),
+            # How far below it demand must fall to resume. Unset = 20% of it.
+            cv.Optional(CONF_DISCHARGE_CUTOFF_HYSTERESIS): cv.float_range(
+                min=0.0, max=DISCHARGE_CUTOFF_MAX
+            ),
             cv.Optional(
                 CONF_MAX_SENSOR_AGE, default="30s"
             ): cv.positive_time_period_milliseconds,
@@ -1230,6 +1244,13 @@ async def to_code(config):
     cg.add(var.set_udp_port(config[CONF_UDP_PORT]))
     cg.add(var.set_active_control(config[CONF_ACTIVE_CONTROL]))
     cg.add(var.set_peakshaving_threshold(config[CONF_PEAKSHAVING_THRESHOLD]))
+    cg.add(var.set_discharge_cutoff(config[CONF_DISCHARGE_CUTOFF]))
+    if CONF_DISCHARGE_CUTOFF_HYSTERESIS in config:
+        cg.add(
+            var.set_discharge_cutoff_hysteresis(
+                config[CONF_DISCHARGE_CUTOFF_HYSTERESIS]
+            )
+        )
     cg.add(var.set_max_sensor_age_ms(config[CONF_MAX_SENSOR_AGE].total_milliseconds))
     if CONF_CONSUMER_TTL in config:
         cg.add(

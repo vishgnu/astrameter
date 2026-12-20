@@ -38,6 +38,8 @@ DESTINATIONS = {
     "debug_status": lambda ct002: ct002.debug_status,
     "active_control": lambda ct002: ct002.active_control,
     "peakshaving_threshold": lambda ct002: ct002.peakshaving_threshold,
+    "discharge_cutoff": lambda ct002: ct002.discharge_cutoff,
+    "discharge_cutoff_hysteresis": lambda ct002: ct002.discharge_cutoff_hysteresis,
     # Balancer configuration.
     "fair_distribution": lambda ct002: _cfg(ct002).fair_distribution,
     "balance_gain": lambda ct002: _cfg(ct002).balance_gain,

@@ -280,6 +280,8 @@ SECTION_KEY_TYPES: dict[str, dict[str, dict[str, object]]] = {
         "DEBUG_STATUS": {"type": "boolean"},
         "ACTIVE_CONTROL": {"type": "boolean"},
         "PEAKSHAVING_THRESHOLD": {"type": "float", "min": 0, "max": 10000},
+        "DISCHARGE_CUTOFF": {"type": "float", "min": 0, "max": 50000},
+        "DISCHARGE_CUTOFF_HYSTERESIS": {"type": "float", "min": 0, "max": 50000},
         "FAIR_DISTRIBUTION": {"type": "boolean"},
         "BALANCE_GAIN": {"type": "float"},
         "BALANCE_DEADBAND": {"type": "integer"},

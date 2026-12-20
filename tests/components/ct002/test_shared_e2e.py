@@ -153,6 +153,10 @@ class PythonBackend:
     def set_peakshaving_threshold(self, watts: float) -> None:
         self.ct002.set_peakshaving_threshold(float(watts))
 
+    def set_discharge_cutoff(self, watts: float) -> None:
+        # Mirrors the binary's `cfg discharge_cutoff` control command.
+        self.ct002.discharge_cutoff = float(watts)
+
     def set_manual_target(self, cid: str, value: float) -> None:
         self.ct002.set_consumer_manual_target(cid, value)
 
@@ -229,6 +233,9 @@ class EsphomeBackend:
     def set_peakshaving_threshold(self, watts: float) -> None:
         reply = self.control("peakshaving_threshold", watts)
         assert reply.startswith("ok"), f"threshold write failed: {reply!r}"
+
+    def set_discharge_cutoff(self, watts: float) -> None:
+        self._cmd(f"cfg discharge_cutoff {watts}")
 
     def set_manual_target(self, cid: str, value: float) -> None:
         self._cmd(f"set_manual_target {cid} {value}")
@@ -899,6 +906,38 @@ def test_peakshaving_idles_each_battery_on_its_own(backend: Backend) -> None:
     assert int(r[4]) == 30, (
         f"[{backend.name}] the charging unit should wind to 0, got {r[4]}"
     )
+
+
+@pytest.mark.timeout(30, func_only=True)
+def test_discharge_cutoff_stops_the_battery_until_demand_drops(
+    backend: Backend,
+) -> None:
+    """Above the cutoff the battery is asked to stop, and it stays stopped
+    through the meter lagging behind it; once demand has dropped and the hold
+    is over, it covers the load again."""
+    backend.set_clock(5000)
+    backend.set_active_control(True)
+    backend.set_discharge_cutoff(2000)
+    battery = "AABBCCDDEEFF"
+
+    backend.set_grid(2500)  # a 3 kW heater on a 300 W base, 800 W from the battery
+    r = backend.poll(battery, "A", 800)
+    assert r is not None, f"[{backend.name}] no response"
+    assert int(r[4]) < 0, f"[{backend.name}] the battery should step back, got {r[4]}"
+
+    # The heater is off, but the hold has not run out yet.
+    backend.advance_clock(DEDUPE_WINDOW_S + 5)
+    backend.set_grid(300)
+    r = backend.poll(battery, "A", 0)
+    assert r is not None, f"[{backend.name}] no response"
+    assert int(r[4]) <= 0, f"[{backend.name}] still inside the hold, got {r[4]}"
+
+    # A fresh reading: the balancer answers an unchanged one as it did before.
+    backend.advance_clock(30)
+    backend.set_grid(310)
+    r = backend.poll(battery, "A", 0)
+    assert r is not None, f"[{backend.name}] no response"
+    assert int(r[4]) > 0, f"[{backend.name}] the battery should resume, got {r[4]}"
 
 
 # ── Direct dual-backend wire comparison ────────────────────────────────────

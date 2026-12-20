@@ -82,6 +82,8 @@ const ha = generateConfigIni({
       BALANCE_GAIN: "0.3",
       ACTIVE_CONTROL: "True",
       PEAKSHAVING_THRESHOLD: "2500",
+      DISCHARGE_CUTOFF: "3000",
+      DISCHARGE_CUTOFF_HYSTERESIS: "800",
       MIN_DISCHARGE_POWER: "50",
       MIN_EFFICIENT_CHARGE_POWER: "1200",
       CLOUD_REPORTING: "True",
@@ -98,6 +100,8 @@ has(ha, "PID_KP = 0.5", "ha: pid");
 has(ha, "[CT002]", "ha: CT002 section emitted");
 has(ha, "CT_MAC = 001122334455", "ha: ct mac");
 has(ha, "PEAKSHAVING_THRESHOLD = 2500", "ha: peak shaving threshold");
+has(ha, "DISCHARGE_CUTOFF = 3000", "ha: discharge cutoff");
+has(ha, "DISCHARGE_CUTOFF_HYSTERESIS = 800", "ha: discharge cutoff hysteresis");
 has(ha, "MIN_DISCHARGE_POWER = 50", "ha: min discharge power");
 has(ha, "MIN_EFFICIENT_CHARGE_POWER = 1200", "ha: min efficient charge power");
 lacks(ha, "MIN_EFFICIENT_DISCHARGE_POWER", "ha: an unset efficient discharge power is left out (falls back)");
@@ -375,7 +379,7 @@ const eyMqtt = generateEsphome({
   target: "esphome",
   esphome: { ctType: "HME-3" },
   meters: [{ type: "mqtt", phases: 1, fields: { BROKER: "192.168.1.10", TOPIC: "home/p" }, tuning: { DEADBAND: "20" } }],
-  ct: { fields: { ACTIVE_CONTROL: "False", PEAKSHAVING_THRESHOLD: "2500" } },
+  ct: { fields: { ACTIVE_CONTROL: "False", PEAKSHAVING_THRESHOLD: "2500", DISCHARGE_CUTOFF: "3000", DISCHARGE_CUTOFF_HYSTERESIS: "800" } },
   mqttInsights: { enabled: true, fields: { BROKER: "192.168.1.10", BASE_TOPIC: "astrameter", HA_DISCOVERY: "true", STATE_THROTTLE_INTERVAL: "5" } },
   marstek: { enabled: true, fields: { MAILBOX: "a@b.c", TIMEZONE: "Europe/Berlin" } },
 });
@@ -383,6 +387,8 @@ has(eyMqtt, "platform: mqtt_subscribe", "esp/mqtt: subscribe sensor");
 has(eyMqtt, "topic: home/p", "esp/mqtt: topic");
 has(eyMqtt, "active_control: false", "esp/mqtt: active control off");
 has(eyMqtt, "  peakshaving_threshold: 2500", "esp/mqtt: peak shaving threshold on ct002:");
+has(eyMqtt, "  discharge_cutoff: 3000", "esp/mqtt: discharge cutoff on ct002:");
+has(eyMqtt, "  discharge_cutoff_hysteresis: 800", "esp/mqtt: discharge cutoff hysteresis on ct002:");
 has(eyMqtt, "deadband: 20", "esp/mqtt: deadband filter");
 has(eyMqtt, "mqtt_insights:", "esp/mqtt: insights sub-block");
 has(eyMqtt, "state_throttle_interval: 5s", "esp/mqtt: insights state throttle");
@@ -770,6 +776,8 @@ const haOpts = generateHomeAssistant({
       MAX_CHARGE_POWER: "0",
       ACTIVE_CONTROL: "False",
       PEAKSHAVING_THRESHOLD: "2500",
+      DISCHARGE_CUTOFF: "3000",
+      DISCHARGE_CUTOFF_HYSTERESIS: "800",
       CLOUD_REPORTING: "True",
       CLOUD_REPORTING_INTERVAL: "30",
       GRID_PREDICT_TRUST: "0.7",
@@ -794,6 +802,8 @@ has(haOpts, "wait_for_next_message: false", "ha-opts: wait for next message");
 has(haOpts, "ct_mac: \"abc123\"", "ha-opts: ct mac");
 has(haOpts, "active_control: false", "ha-opts: active control off");
 has(haOpts, "peakshaving_threshold: 2500", "ha-opts: peak shaving threshold");
+has(haOpts, "discharge_cutoff: 3000", "ha-opts: discharge cutoff");
+has(haOpts, "discharge_cutoff_hysteresis: 800", "ha-opts: discharge cutoff hysteresis");
 has(haOpts, "min_dc_output: 30", "ha-opts: min dc output");
 has(haOpts, "min_discharge_power: 50", "ha-opts: min discharge power");
 has(haOpts, "min_efficient_charge_power: 1200", "ha-opts: min efficient charge power");

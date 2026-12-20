@@ -858,6 +858,12 @@ export function generateEsphome(state: State): string {
   if (!isBlank(ctf.PEAKSHAVING_THRESHOLD)) {
     ctLines.push(`${IND}peakshaving_threshold: ${ctf.PEAKSHAVING_THRESHOLD}`);
   }
+  if (!isBlank(ctf.DISCHARGE_CUTOFF)) {
+    ctLines.push(`${IND}discharge_cutoff: ${ctf.DISCHARGE_CUTOFF}`);
+  }
+  if (!isBlank(ctf.DISCHARGE_CUTOFF_HYSTERESIS)) {
+    ctLines.push(`${IND}discharge_cutoff_hysteresis: ${ctf.DISCHARGE_CUTOFF_HYSTERESIS}`);
+  }
   if (!isBlank(ctf.CONSUMER_TTL)) ctLines.push(`${IND}consumer_ttl: ${ctf.CONSUMER_TTL}s`);
   if (!isBlank(ctf.DEDUPE_TIME_WINDOW)) ctLines.push(`${IND}dedupe_window: ${ctf.DEDUPE_TIME_WINDOW}s`);
 
@@ -1026,6 +1032,8 @@ export function generateHomeAssistant(state: State): string {
   if (ctf.ACTIVE_CONTROL === "True") add("active_control", true);
   else if (ctf.ACTIVE_CONTROL === "False") add("active_control", false);
   add("peakshaving_threshold", ctf.PEAKSHAVING_THRESHOLD);
+  add("discharge_cutoff", ctf.DISCHARGE_CUTOFF);
+  add("discharge_cutoff_hysteresis", ctf.DISCHARGE_CUTOFF_HYSTERESIS);
   add("min_efficient_power", ctf.MIN_EFFICIENT_POWER);
   add("min_efficient_charge_power", ctf.MIN_EFFICIENT_CHARGE_POWER);
   add("min_efficient_discharge_power", ctf.MIN_EFFICIENT_DISCHARGE_POWER);
