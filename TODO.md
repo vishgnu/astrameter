@@ -7,14 +7,14 @@ Open items for this fork (`vishgnu/astrameter`). Tick them off as they are done.
 Three changes are ready in substance: the Windows restart fix, the discharge
 cutoff and the ESP32 CT reader (`marstek_meter`). Before offering them:
 
-- [ ] **CI: run the reader's C++ unit tests.** Add a step to the
+- [x] **CI: run the reader's C++ unit tests.** Add a step to the
       `ct002-host-protocol` job in `.github/workflows/ci.yml`:
       `uv run pytest tests/components/marstek_meter/test_marstek_meter_gtests.py -v`.
       Without it they skip everywhere, since the `validate` job has no cmake.
-- [ ] **CI: run the reader's ESPHome schema tests.** Add
+- [x] **CI: run the reader's ESPHome schema tests.** Add
       `tests/components/marstek_meter/test_marstek_meter_codegen.py` to the
       codegen step of the `ct002-host-e2e` job, which lists its files by name.
-- [ ] **Changelog:** trim the discharge-cutoff bullet under `## Next` to about
+- [x] **Changelog:** trim the discharge-cutoff bullet under `## Next` to about
       30 words (`AGENTS.md` asks for that).
 - [ ] **One branch per change, based on `upstream/develop`** (not on this
       fork's `main`, which also holds the v2.5.0 release merges and

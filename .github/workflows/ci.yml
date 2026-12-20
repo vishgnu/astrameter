@@ -74,6 +74,11 @@ jobs:
       - name: Run tibber_pulse host gtests
         run: uv run pytest tests/components/tibber_pulse/test_tibber_pulse_gtests.py -v
 
+      # The marstek_meter reader's protocol side (held to the Python reader's
+      # cases). The validate job has no cmake, so this is the only place it runs.
+      - name: Run marstek_meter host gtests
+        run: uv run pytest tests/components/marstek_meter/test_marstek_meter_gtests.py -v
+
   # Discover the compile targets dynamically so adding a
   # tests/components/<component>/test.*.yaml file is automatically compiled in
   # CI without editing this workflow. Covers every external component in
@@ -173,11 +178,12 @@ jobs:
       - name: Install esphome into venv for codegen tests
         run: uv pip install esphome
 
-      - name: Run ct002 + tibber_pulse codegen unit tests (esphome schema validators)
+      - name: Run ct002 + tibber_pulse + marstek_meter codegen unit tests (esphome schema validators)
         run: >-
           uv run --no-sync pytest -v
           tests/components/ct002/test_codegen.py
           tests/components/tibber_pulse/test_tibber_pulse_codegen.py
+          tests/components/marstek_meter/test_marstek_meter_codegen.py
 
   # The ESP32 dashboard's HTTP layer, which the host binary cannot build (no
   # web server for `host`) and the compile matrix never runs. The firmware

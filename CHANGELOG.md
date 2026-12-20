@@ -4,7 +4,7 @@
 
 - **Fixed** AstraMeter crashing at startup on Windows, and the dashboard's save and restart failing there; both now work as they do on Linux.
 
-- **Added** a discharge cutoff: while household demand is above a set level, for example while an electric water heater runs, the batteries stop discharging and resume once it drops again. Set `DISCHARGE_CUTOFF` under `[CT002]`.
+- **Added** a discharge cutoff: the batteries stop discharging while household demand is above a set level, such as while a water heater runs. Set `DISCHARGE_CUTOFF` under `[CT002]`.
 
 - **Added** reading a real Marstek CT002 or CT003 on an ESP32, so the board can take its grid power from the CT and steer the batteries itself: add a `marstek_meter` sensor with the CT's IP.
 
