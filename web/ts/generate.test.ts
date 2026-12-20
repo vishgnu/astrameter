@@ -43,6 +43,21 @@ has(shelly, "[SHELLY]", "shelly: section header");
 has(shelly, "TYPE = 3EMPro", "shelly: model");
 has(shelly, "IP = 192.168.1.50", "shelly: ip");
 lacks(shelly, "USER =", "shelly: omits blank user");
+const eyProEm50 = generateEsphome({
+  target: "esphome",
+  esphome: {},
+  meters: [{ type: "shelly", phases: 1, fields: { TYPE: "PROEM50", IP: "192.168.1.60", METER_INDEX: "1" }, tuning: {} }],
+});
+has(eyProEm50, "url: http://192.168.1.60/rpc/EM1.GetStatus?id=1", "esp/shelly: Pro EM-50 polls EM1 on the chosen channel");
+has(eyProEm50, 'root["act_power"]', "esp/shelly: Pro EM-50 reads act_power");
+lacks(eyProEm50, "Switch.GetStatus", "esp/shelly: Pro EM-50 does not poll a switch");
+const eyPlus1pm = generateEsphome({
+  target: "esphome",
+  esphome: {},
+  meters: [{ type: "shelly", phases: 1, fields: { TYPE: "PLUS1PM", IP: "192.168.1.61" }, tuning: {} }],
+});
+has(eyPlus1pm, "url: http://192.168.1.61/rpc/Switch.GetStatus?id=0", "esp/shelly: other single-phase models keep Switch.GetStatus");
+has(eyPlus1pm, 'root["apower"]', "esp/shelly: other single-phase models keep apower");
 
 // ── config.ini: HA 3-phase + tuning + transform ──────────────────────────────
 const ha = generateConfigIni({
@@ -67,6 +82,8 @@ const ha = generateConfigIni({
       BALANCE_GAIN: "0.3",
       ACTIVE_CONTROL: "True",
       PEAKSHAVING_THRESHOLD: "2500",
+      DISCHARGE_CUTOFF: "3000",
+      DISCHARGE_CUTOFF_HYSTERESIS: "800",
       MIN_DISCHARGE_POWER: "50",
       MIN_EFFICIENT_CHARGE_POWER: "1200",
       CLOUD_REPORTING: "True",
@@ -83,6 +100,8 @@ has(ha, "PID_KP = 0.5", "ha: pid");
 has(ha, "[CT002]", "ha: CT002 section emitted");
 has(ha, "CT_MAC = 001122334455", "ha: ct mac");
 has(ha, "PEAKSHAVING_THRESHOLD = 2500", "ha: peak shaving threshold");
+has(ha, "DISCHARGE_CUTOFF = 3000", "ha: discharge cutoff");
+has(ha, "DISCHARGE_CUTOFF_HYSTERESIS = 800", "ha: discharge cutoff hysteresis");
 has(ha, "MIN_DISCHARGE_POWER = 50", "ha: min discharge power");
 has(ha, "MIN_EFFICIENT_CHARGE_POWER = 1200", "ha: min efficient charge power");
 lacks(ha, "MIN_EFFICIENT_DISCHARGE_POWER", "ha: an unset efficient discharge power is left out (falls back)");
@@ -360,7 +379,7 @@ const eyMqtt = generateEsphome({
   target: "esphome",
   esphome: { ctType: "HME-3" },
   meters: [{ type: "mqtt", phases: 1, fields: { BROKER: "192.168.1.10", TOPIC: "home/p" }, tuning: { DEADBAND: "20" } }],
-  ct: { fields: { ACTIVE_CONTROL: "False", PEAKSHAVING_THRESHOLD: "2500" } },
+  ct: { fields: { ACTIVE_CONTROL: "False", PEAKSHAVING_THRESHOLD: "2500", DISCHARGE_CUTOFF: "3000", DISCHARGE_CUTOFF_HYSTERESIS: "800" } },
   mqttInsights: { enabled: true, fields: { BROKER: "192.168.1.10", BASE_TOPIC: "astrameter", HA_DISCOVERY: "true", STATE_THROTTLE_INTERVAL: "5" } },
   marstek: { enabled: true, fields: { MAILBOX: "a@b.c", TIMEZONE: "Europe/Berlin" } },
 });
@@ -368,6 +387,8 @@ has(eyMqtt, "platform: mqtt_subscribe", "esp/mqtt: subscribe sensor");
 has(eyMqtt, "topic: home/p", "esp/mqtt: topic");
 has(eyMqtt, "active_control: false", "esp/mqtt: active control off");
 has(eyMqtt, "  peakshaving_threshold: 2500", "esp/mqtt: peak shaving threshold on ct002:");
+has(eyMqtt, "  discharge_cutoff: 3000", "esp/mqtt: discharge cutoff on ct002:");
+has(eyMqtt, "  discharge_cutoff_hysteresis: 800", "esp/mqtt: discharge cutoff hysteresis on ct002:");
 has(eyMqtt, "deadband: 20", "esp/mqtt: deadband filter");
 has(eyMqtt, "mqtt_insights:", "esp/mqtt: insights sub-block");
 has(eyMqtt, "state_throttle_interval: 5s", "esp/mqtt: insights state throttle");
@@ -492,6 +513,41 @@ const eyJsonAuthHeader = generateEsphome({
 });
 lacks(eyJsonAuthHeader, "Basic ", "esp/json_http: an explicit Authorization header wins over the login");
 has(eyJsonAuthHeader, "# ⚠ Both a login and an Authorization header", "esp/json_http: the ignored login is called out");
+const eyJsonDigest = generateEsphome({
+  target: "esphome",
+  esphome: {},
+  meters: [{ type: "json_http", phases: 1, fields: { URL: "http://x/api", USERNAME: "me", PASSWORD: "pw", AUTH: "digest" }, tuning: {} }],
+  ct: { fields: {} },
+});
+lacks(eyJsonDigest, "Authorization: Basic", "esp/json_http: a digest login is not sent as basic auth");
+has(eyJsonDigest, "# ⚠ ESPHome's http_request only speaks basic auth", "esp/json_http: a digest login warns");
+const eyJsonDigestPassOnly = generateEsphome({
+  target: "esphome",
+  esphome: {},
+  meters: [{ type: "json_http", phases: 1, fields: { URL: "http://x/api", PASSWORD: "pw", AUTH: " Digest " }, tuning: {} }],
+  ct: { fields: {} },
+});
+lacks(eyJsonDigestPassOnly, "Authorization: Basic", "esp/json_http: a padded, capitalised digest is still digest");
+has(eyJsonDigestPassOnly, "# ⚠ ESPHome's http_request only speaks basic auth", "esp/json_http: a password-only digest login warns");
+const eyJsonDigestNoLogin = generateEsphome({
+  target: "esphome",
+  esphome: {},
+  meters: [{ type: "json_http", phases: 1, fields: { URL: "http://x/api", AUTH: "digest" }, tuning: {} }],
+  ct: { fields: {} },
+});
+lacks(eyJsonDigestNoLogin, "only speaks basic auth", "esp/json_http: digest without a login stays silent");
+const iniJsonDigest = generateConfigIni({
+  target: "python",
+  general: { deviceTypes: ["ct002"] },
+  meters: [{ type: "json_http", phases: 1, fields: { URL: "http://x/api", JSON_PATHS: "$.power", USERNAME: "me", AUTH: "digest" }, tuning: {} }],
+});
+has(iniJsonDigest, "AUTH = digest", "json_http: AUTH reaches config.ini");
+const iniJsonBasic = generateConfigIni({
+  target: "python",
+  general: { deviceTypes: ["ct002"] },
+  meters: [{ type: "json_http", phases: 1, fields: { URL: "http://x/api", JSON_PATHS: "$.power", USERNAME: "me" }, tuning: {} }],
+});
+lacks(iniJsonBasic, "AUTH =", "json_http: the default auth is not written out");
 
 const eyMqttJson = generateEsphome({
   target: "esphome",
@@ -574,6 +630,30 @@ const eyShellyLogin = generateEsphome({
   ct: { fields: {} },
 });
 has(eyShellyLogin, "# ⚠ ESPHome can't log in to a Shelly", "esp/shelly: a login warns instead of vanishing");
+
+// ── ESPHome: Marstek CT (our marstek_meter component) ───────────────────────
+const eyMarstek = generateEsphome({
+  target: "esphome",
+  esphome: {},
+  meters: [{ type: "marstek_meter", phases: 1, fields: { IP: "192.168.1.50", MAC: "AA:BB:CC:DD:EE:FF", TYPE: "TPM2-0", POLL_INTERVAL: "2" }, tuning: { POWER_OFFSET: "5" } }],
+  ct: { fields: {} },
+});
+has(eyMarstek, "components: [ct002, marstek_meter]", "esp/marstek: loads the marstek_meter external component");
+has(eyMarstek, "- platform: marstek_meter\n    ip: 192.168.1.50\n    mac: \"AA:BB:CC:DD:EE:FF\"\n    ct_type: TPM2-0\n    update_interval: 2s", "esp/marstek: CT address, MAC, type and poll interval");
+has(eyMarstek, "    power_l1:\n      id: grid_l1\n      filters:\n        - offset: 5", "esp/marstek: phase sensor carries its filters at sub-sensor depth");
+has(eyMarstek, "    power_l3:\n      id: grid_l3", "esp/marstek: all three phases even when one is selected");
+has(eyMarstek, "power_sensor_l3: grid_l3", "esp/marstek: ct002 reads all three");
+lacks(eyMarstek, "# ⚠", "esp/marstek: nothing to warn about");
+
+const eyMarstekDefaults = generateEsphome({
+  target: "esphome",
+  esphome: {},
+  meters: [{ type: "marstek_meter", phases: 1, fields: { IP: "192.168.1.51", POLL_INTERVAL: "1" }, tuning: {} }],
+  ct: { fields: {} },
+});
+lacks(eyMarstekDefaults, "mac:", "esp/marstek: MAC learned from the CT when not given");
+lacks(eyMarstekDefaults, "    ct_type:", "esp/marstek: type detected when not given");
+lacks(eyMarstekDefaults, "update_interval:", "esp/marstek: default poll interval not written");
 
 // ── ESPHome: Tibber Pulse (our tibber_pulse component) ──────────────────────
 const eyTibber1 = generateEsphome({
@@ -720,6 +800,8 @@ const haOpts = generateHomeAssistant({
       MAX_CHARGE_POWER: "0",
       ACTIVE_CONTROL: "False",
       PEAKSHAVING_THRESHOLD: "2500",
+      DISCHARGE_CUTOFF: "3000",
+      DISCHARGE_CUTOFF_HYSTERESIS: "800",
       CLOUD_REPORTING: "True",
       CLOUD_REPORTING_INTERVAL: "30",
       GRID_PREDICT_TRUST: "0.7",
@@ -744,6 +826,8 @@ has(haOpts, "wait_for_next_message: false", "ha-opts: wait for next message");
 has(haOpts, "ct_mac: \"abc123\"", "ha-opts: ct mac");
 has(haOpts, "active_control: false", "ha-opts: active control off");
 has(haOpts, "peakshaving_threshold: 2500", "ha-opts: peak shaving threshold");
+has(haOpts, "discharge_cutoff: 3000", "ha-opts: discharge cutoff");
+has(haOpts, "discharge_cutoff_hysteresis: 800", "ha-opts: discharge cutoff hysteresis");
 has(haOpts, "min_dc_output: 30", "ha-opts: min dc output");
 has(haOpts, "min_discharge_power: 50", "ha-opts: min discharge power");
 has(haOpts, "min_efficient_charge_power: 1200", "ha-opts: min efficient charge power");

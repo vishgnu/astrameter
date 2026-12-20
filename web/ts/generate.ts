@@ -385,6 +385,21 @@ function esphomeSensor(state: State): EsphomeSensor {
     return { topBlocks, sensorBlock: "sensor:\n" + lines.join("\n"), phases, warnings, components: ["tibber_pulse"] };
   }
 
+  if (esp.kind === "marstek_meter") {
+    // Our own component (esphome/components/marstek_meter). A CT measures
+    // three phases and the batteries find their phase from them, so all three
+    // are read whatever the phase setting says.
+    const lines = [`${IND}- platform: marstek_meter`, `${IND}${IND}ip: ${String(f.IP || "192.168.1.50").trim()}`];
+    if (!isBlank(f.MAC)) lines.push(`${IND}${IND}mac: ${quoteYaml(String(f.MAC).trim())}`);
+    if (!isBlank(f.TYPE)) lines.push(`${IND}${IND}ct_type: ${String(f.TYPE).trim()}`);
+    if (!isBlank(f.POLL_INTERVAL) && Number(f.POLL_INTERVAL) > 0 && Number(f.POLL_INTERVAL) !== 1)
+      lines.push(`${IND}${IND}update_interval: ${f.POLL_INTERVAL}s`);
+    ["grid_l1", "grid_l2", "grid_l3"].forEach((id, i) => {
+      lines.push(`${IND}${IND}power_l${i + 1}:\n${IND}${IND}${IND}id: ${id}${phaseFilterBlock(i, 3)}`);
+    });
+    return { topBlocks, sensorBlock: "sensor:\n" + lines.join("\n"), phases: 3, warnings, components: ["marstek_meter"] };
+  }
+
   if (esp.kind === "dsmr") {
     const TELEGRAM_BYTES = 1700;
     // A telegram reports import and export separately, both in kW, so the net
@@ -483,7 +498,8 @@ function esphomeSensor(state: State): EsphomeSensor {
               return idx >= 0 ? [h.slice(0, idx).trim(), h.slice(idx + 1).trim()] : [h, ""];
             })
         : [];
-    if (esp.basicAuthFields) {
+    // A digest login can't become a header; the meter's warn says so instead.
+    if (esp.basicAuthFields && String(f.AUTH ?? "").trim().toLowerCase() !== "digest") {
       const [user, pass] = esp.basicAuthFields.map((key) => (isBlank(f[key]) ? "" : String(f[key])));
       if (user || pass) {
         if (headers.some(([k]) => k.toLowerCase() === "authorization")) {
@@ -857,6 +873,12 @@ export function generateEsphome(state: State): string {
   if (!isBlank(ctf.PEAKSHAVING_THRESHOLD)) {
     ctLines.push(`${IND}peakshaving_threshold: ${ctf.PEAKSHAVING_THRESHOLD}`);
   }
+  if (!isBlank(ctf.DISCHARGE_CUTOFF)) {
+    ctLines.push(`${IND}discharge_cutoff: ${ctf.DISCHARGE_CUTOFF}`);
+  }
+  if (!isBlank(ctf.DISCHARGE_CUTOFF_HYSTERESIS)) {
+    ctLines.push(`${IND}discharge_cutoff_hysteresis: ${ctf.DISCHARGE_CUTOFF_HYSTERESIS}`);
+  }
   if (!isBlank(ctf.CONSUMER_TTL)) ctLines.push(`${IND}consumer_ttl: ${ctf.CONSUMER_TTL}s`);
   if (!isBlank(ctf.DEDUPE_TIME_WINDOW)) ctLines.push(`${IND}dedupe_window: ${ctf.DEDUPE_TIME_WINDOW}s`);
 
@@ -1025,6 +1047,8 @@ export function generateHomeAssistant(state: State): string {
   if (ctf.ACTIVE_CONTROL === "True") add("active_control", true);
   else if (ctf.ACTIVE_CONTROL === "False") add("active_control", false);
   add("peakshaving_threshold", ctf.PEAKSHAVING_THRESHOLD);
+  add("discharge_cutoff", ctf.DISCHARGE_CUTOFF);
+  add("discharge_cutoff_hysteresis", ctf.DISCHARGE_CUTOFF_HYSTERESIS);
   add("min_efficient_power", ctf.MIN_EFFICIENT_POWER);
   add("min_efficient_charge_power", ctf.MIN_EFFICIENT_CHARGE_POWER);
   add("min_efficient_discharge_power", ctf.MIN_EFFICIENT_DISCHARGE_POWER);

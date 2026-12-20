@@ -45,9 +45,11 @@ covers three-phase sensors, the cross-phase filter pipeline (Hampel / smoothing
 sub-blocks below. For the grid-power `sensor:` configuration per meter type (and
 which meters the ESP doesn't support yet), see
 **[esphome-powermeters.md](../esphome-powermeters.md)**.
-AstraMeter ships one more external component for that: `tibber_pulse` reads a
+AstraMeter ships two more external components for that: `tibber_pulse` reads a
 Tibber Pulse through its bridge over your LAN (see
-[Tibber Pulse](../esphome-powermeters.md#tibber-pulse)).
+[Tibber Pulse](../esphome-powermeters.md#tibber-pulse)), and `marstek_meter`
+reads a real Marstek CT002 or CT003 (see
+[Marstek CT002 / CT003](../esphome-powermeters.md#marstek-ct002--ct003)).
 
 ## Add the board to the Marstek app
 

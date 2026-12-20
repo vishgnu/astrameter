@@ -78,6 +78,16 @@ WILDCARD_CT_MAC = "000000000000"
 # input deadband until the pair is ~200 W apart, i.e. ~100 W each way.
 PEAKSHAVING_IDLE_BAND_W = 100.0
 
+# Once the discharge cutoff has stopped the batteries, the least time (s) it
+# holds them before demand may release it (see CT002._discharge_cutoff).  When
+# the batteries step back, their fresh output reaches us before the meter shows
+# the grid taking over, so for a few seconds demand reads low by what they had
+# been delivering; without the hold that dip releases the cutoff at once.
+DISCHARGE_CUTOFF_MIN_HOLD_SECONDS = 30.0
+
+# The resume level's default distance below the cutoff, as a fraction of it.
+DISCHARGE_CUTOFF_DEFAULT_HYSTERESIS = 0.2
+
 # Cross-talk aggregation buckets, mirroring the real CT (see
 # docs/ct002-ct003-protocol.md): one per phase, plus ``x`` for
 # unassigned/inspection ("0") reporters and ``ABC`` for combined-mode
@@ -95,6 +105,10 @@ PHASE_BUCKETS = ("x", "A", "B", "C", "ABC")
 ADAPTIVE_TTL_POLL_MULTIPLIER = 2.0
 ADAPTIVE_TTL_MIN_SECONDS = 5.0
 ADAPTIVE_TTL_FALLBACK_SECONDS = 30.0
+# A battery still detecting its phase (polling with phase '0') this long is
+# stuck: a probe takes seconds, and a Venus gives up after three attempts a
+# minute apart.  Warned about once per sweep (issues #559, #703).
+STUCK_INSPECTION_WARN_SECONDS = 300.0
 
 
 def _ema_interval(previous: float | None, raw: float) -> float:
@@ -503,6 +517,8 @@ class CT002:
         active_control: bool = True,
         balancer: BalancerConfig | None = None,
         peakshaving_threshold: float = 0.0,
+        discharge_cutoff: float = 0.0,
+        discharge_cutoff_hysteresis: float | None = None,
         saturation_detection: bool = True,
         saturation_alpha: float = 0.15,
         min_target_for_saturation: float = 20,
@@ -522,6 +538,12 @@ class CT002:
         self.debug_status = debug_status
         self.active_control = active_control
         self.peakshaving_threshold = 0.0
+        # Household demand (W) above which the batteries stop discharging; 0 =
+        # off.  It releases once demand is back below discharge_cutoff_resume.
+        self.discharge_cutoff = max(0.0, discharge_cutoff)
+        self.discharge_cutoff_hysteresis = discharge_cutoff_hysteresis
+        # When the cutoff engaged, or None while it is released.
+        self._cutoff_since: float | None = None
         self.before_send: (
             Callable[[tuple, CT002Request, str], Awaitable[list[float] | None]] | None
         ) = None
@@ -548,6 +570,10 @@ class CT002:
         # sweep and to hand the control loop a fresh baseline once it ends —
         # see _sync_inspection_filters.
         self._inspecting: set[str] = set()
+        # When each inspecting consumer started, and those already warned
+        # about (see _note_stuck_inspection).
+        self._inspecting_since: dict[str, float] = {}
+        self._stuck_inspection_warned: set[str] = set()
         # Clears the powermeter wrappers' rolling state (Hampel window, EMA,
         # deadband).  The balancer holds the same hook for its efficiency
         # probe; the CT002 emulator uses it around an inspection sweep.
@@ -952,6 +978,8 @@ class CT002:
             # phase poll that ends the sweep, so drop it here rather than leave
             # it marked as inspecting forever.
             self._inspecting.discard(key)
+            self._inspecting_since.pop(key, None)
+            self._stuck_inspection_warned.discard(key)
         if stale:
             self._rev += 1
         # Dedup entries only matter within the dedupe window; with an adaptive
@@ -1006,17 +1034,7 @@ class CT002:
         """
         if self.peakshaving_threshold <= 0:
             return total, False
-        now = self._clock()
-        steered = [
-            parse_int(c.power, 0)
-            for c in self._consumers.values()
-            if c.timestamp > 0
-            and c.phase in STEERED_PHASES
-            and c.active
-            and c.participates
-            and not c.manual_enabled
-            and not self._consumer_expired(c, now)
-        ]
+        steered = self._steered_powers()
         steered_power = sum(steered)
         household_demand = total + steered_power
         if household_demand <= 0:
@@ -1027,6 +1045,81 @@ class CT002:
             and min(steered, default=0) < 0 < max(steered, default=0)
         )
         return total - min(household_demand, self.peakshaving_threshold), hold
+
+    @property
+    def discharge_cutoff_resume(self) -> float:
+        """Household demand (W) below which the discharge cutoff releases."""
+        hysteresis = (
+            self.discharge_cutoff * DISCHARGE_CUTOFF_DEFAULT_HYSTERESIS
+            if self.discharge_cutoff_hysteresis is None
+            else max(0.0, self.discharge_cutoff_hysteresis)
+        )
+        return max(0.0, self.discharge_cutoff - hysteresis)
+
+    def _steered_powers(self) -> list[int]:
+        """What each battery the balancer steers is delivering right now.
+
+        A battery on a manual setpoint, paused, opted out of control, still
+        detecting its phase or gone silent is not ours to move, so it is left
+        out: its output lowers household demand the way solar does.
+        """
+        now = self._clock()
+        return [
+            parse_int(c.power, 0)
+            for c in self._consumers.values()
+            if c.timestamp > 0
+            and c.phase in STEERED_PHASES
+            and c.active
+            and c.participates
+            and not c.manual_enabled
+            and not self._consumer_expired(c, now)
+        ]
+
+    def _discharge_cutoff(self, total: float) -> tuple[float, bool]:
+        """Stop the batteries while household demand is above discharge_cutoff.
+
+        For a large load the batteries should leave to the grid, such as an
+        electric water heater: covering a few hundred watts of it would drain
+        them for little.  Returns the grid total handed to the balancer and
+        whether the cutoff holds.  While it holds, that total is what drives
+        the steered batteries back to 0 W, and peak shaving is skipped.
+
+        Demand is reconstructed as in _peakshaving, the grid reading plus what
+        the steered batteries deliver, so the batteries stepping back does not
+        by itself release the cutoff: the grid takes over what they drop.  It
+        releases once demand is below discharge_cutoff_resume and it has held
+        for DISCHARGE_CUTOFF_MIN_HOLD_SECONDS.
+        """
+        if self.discharge_cutoff <= 0:
+            return total, False
+        demand = total + sum(self._steered_powers())
+        now = self._clock()
+        device = self._device_id or "(default)"
+        if self._cutoff_since is None:
+            if demand <= self.discharge_cutoff:
+                return total, False
+            self._cutoff_since = now
+            logger.info(
+                "Discharge cutoff: household demand %.0fW is above %.0fW, "
+                "stopping the batteries for %s",
+                demand,
+                self.discharge_cutoff,
+                device,
+            )
+        elif (
+            demand < self.discharge_cutoff_resume
+            and now - self._cutoff_since >= DISCHARGE_CUTOFF_MIN_HOLD_SECONDS
+        ):
+            self._cutoff_since = None
+            logger.info(
+                "Discharge cutoff: household demand %.0fW is below %.0fW, "
+                "resuming the batteries for %s",
+                demand,
+                self.discharge_cutoff_resume,
+                device,
+            )
+            return total, False
+        return total - demand, True
 
     def _probe_output(self) -> float:
         """What batteries still detecting their phase report they put out.
@@ -1091,7 +1184,10 @@ class CT002:
             for cid, c in self._consumers.items()
             if c.timestamp > 0 and c.phase in STEERED_PHASES
         }
-        total, hold_at_zero = self._peakshaving(total)
+        total, cut_off = self._discharge_cutoff(total)
+        hold_at_zero = False
+        if not cut_off:
+            total, hold_at_zero = self._peakshaving(total)
         # A consumer that opted out via the request's "participate" flag is
         # treated as inactive: active control excludes it from the distribution
         # pool (it isn't driven), mirroring the aggregation exclusion above.
@@ -1119,6 +1215,7 @@ class CT002:
         by_phase = {bucket: PhaseBucket() for bucket in PHASE_BUCKETS}
 
         now = self._clock()
+        reporting = []
         for consumer in self._consumers.values():
             if consumer.timestamp <= 0:
                 continue
@@ -1134,6 +1231,21 @@ class CT002:
             # ages its slots in 30 s steps.
             if self._consumer_expired(consumer, now):
                 continue
+            reporting.append(consumer)
+        # Under active control, while the balancer asks any battery to charge,
+        # no discharge goes into the cross-talk fields: a charging Venus drops
+        # to 0 W the moment any *_dchrg_power is non-zero (its guard against
+        # charging from another battery), which would undo our own target.  The
+        # discharge in question is typically a full battery passing PV through
+        # whose intent drifts up to its passthrough as the grid settles, so the
+        # per-battery filter below lets it out (issue #763).
+        any_charge_intent = self.active_control and any(
+            (intent := self._balancer.get_last_intent(c.consumer_id)) is not None
+            and intent < 0
+            for c in reporting
+            if _bucket_for_phase(c.phase) in ("A", "B", "C", "ABC")
+        )
+        for consumer in reporting:
             bucket = _bucket_for_phase(consumer.phase)
             if self.active_control and bucket in ("A", "B", "C", "ABC"):
                 # Active control: use the net AC power we *instructed* this
@@ -1154,6 +1266,8 @@ class CT002:
                 if intent is not None and (
                     (intent <= 0 and power > 0) or (intent >= 0 and power < 0)
                 ):
+                    power = 0
+                if any_charge_intent and power > 0:
                     power = 0
             else:
                 # Relay mode forwards each battery's *reported* power, exactly
@@ -1571,6 +1685,7 @@ class CT002:
         the swing is on the grid it shares, so those readings are just as real
         for it.
         """
+        self._note_stuck_inspection(consumer_id, inspecting)
         if inspecting:
             self._inspecting.add(consumer_id)
         elif consumer_id in self._inspecting:
@@ -1579,6 +1694,44 @@ class CT002:
             return
         if self._reset_fn is not None:
             self._reset_fn()
+
+    def _note_stuck_inspection(self, consumer_id: str, inspecting: bool) -> None:
+        """Warn once when a battery stays in phase detection for good.
+
+        Neither stuck state ends on its own, and the battery just sits idle:
+        a B2500 whose detection fails (e.g. a second battery probing at the
+        same moment moves another phase too) never retries, and a Venus below
+        its backup / discharge cut-off SoC does not start detection at all
+        until it is above it.  Both were reproduced against the real firmware
+        (issues #559, #703).
+        """
+        if not inspecting:
+            since = self._inspecting_since.pop(consumer_id, None)
+            if consumer_id in self._stuck_inspection_warned:
+                self._stuck_inspection_warned.discard(consumer_id)
+                logger.info(
+                    "CT002: battery %s found its phase after %.0f min",
+                    consumer_id,
+                    (self._clock() - since) / 60 if since is not None else 0,
+                )
+            return
+        now = self._clock()
+        since = self._inspecting_since.setdefault(consumer_id, now)
+        if (
+            now - since >= STUCK_INSPECTION_WARN_SECONDS
+            and consumer_id not in self._stuck_inspection_warned
+        ):
+            self._stuck_inspection_warned.add(consumer_id)
+            logger.warning(
+                "CT002: battery %s has been detecting its phase (phase 0) for "
+                "%.0f min and is not steered meanwhile. A B2500 does not retry "
+                "a failed detection: select the meter for it again in the app "
+                "(one battery at a time) or restart it. A Venus below its "
+                "backup / discharge cut-off SoC does not detect until it is "
+                "above it.",
+                consumer_id,
+                (now - since) / 60,
+            )
 
     def _decode_request(
         self, data: bytes, addr: tuple[str, int]

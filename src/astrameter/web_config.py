@@ -280,6 +280,8 @@ SECTION_KEY_TYPES: dict[str, dict[str, dict[str, object]]] = {
         "DEBUG_STATUS": {"type": "boolean"},
         "ACTIVE_CONTROL": {"type": "boolean"},
         "PEAKSHAVING_THRESHOLD": {"type": "float", "min": 0, "max": 10000},
+        "DISCHARGE_CUTOFF": {"type": "float", "min": 0, "max": 50000},
+        "DISCHARGE_CUTOFF_HYSTERESIS": {"type": "float", "min": 0, "max": 50000},
         "FAIR_DISTRIBUTION": {"type": "boolean"},
         "BALANCE_GAIN": {"type": "float"},
         "BALANCE_DEADBAND": {"type": "integer"},
@@ -322,7 +324,10 @@ SECTION_KEY_TYPES: dict[str, dict[str, dict[str, object]]] = {
         "PASSWORD": {"type": "password"},
     },
     "SHELLY": _pm(
-        TYPE={"type": "select", "options": ["1PM", "PLUS1PM", "EM", "3EM", "3EMPro"]},
+        TYPE={
+            "type": "select",
+            "options": ["1PM", "PLUS1PM", "EM", "3EM", "3EMPro", "PROEM50"],
+        },
         PASS={"type": "password"},
     ),
     "TASMOTA": _pm(
@@ -366,7 +371,10 @@ SECTION_KEY_TYPES: dict[str, dict[str, dict[str, object]]] = {
         TLS={"type": "boolean"},
         PASSWORD={"type": "password"},
     ),
-    "JSON_HTTP": _pm(PASSWORD={"type": "password"}),
+    "JSON_HTTP": _pm(
+        PASSWORD={"type": "password"},
+        AUTH={"type": "select", "options": ["basic", "digest"]},
+    ),
     "TQ_EM": _pm(
         PASSWORD={"type": "password"},
         TIMEOUT={"type": "float"},

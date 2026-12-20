@@ -42,6 +42,16 @@ long round_half_even(double v) {
 // PEAKSHAVING_IDLE_BAND_W in src/astrameter/ct002/ct002.py.
 constexpr float PEAKSHAVING_IDLE_BAND_W = 100.0f;
 
+// Once the discharge cutoff has stopped the batteries, the least time (s) it
+// holds them before demand may release it: their fresh output reaches us
+// before the meter shows the grid taking over. Mirrors
+// DISCHARGE_CUTOFF_MIN_HOLD_SECONDS in src/astrameter/ct002/ct002.py.
+constexpr double DISCHARGE_CUTOFF_MIN_HOLD_SECONDS = 30.0;
+
+// The resume level's default distance below the cutoff, as a fraction of it.
+// Mirrors DISCHARGE_CUTOFF_DEFAULT_HYSTERESIS.
+constexpr float DISCHARGE_CUTOFF_DEFAULT_HYSTERESIS = 0.2f;
+
 // Fold a fresh gap into an EMA-smoothed interval, rounded to a tenth.
 // Mirrors src/astrameter/ct002/ct002.py::_ema_interval — including the
 // banker's rounding, so poll_interval / answer_interval published to MQTT
@@ -522,12 +532,42 @@ void CT002Component::handle_request_(const uint8_t *data, size_t len,
 // committed-phase poll after the sweep. Mirrors ct002.py
 // _sync_inspection_filters.
 void CT002Component::sync_inspection_filters_(const std::string &consumer_id, bool inspecting) {
+  this->note_stuck_inspection_(consumer_id, inspecting);
   if (inspecting) {
     this->inspecting_.insert(consumer_id);
   } else if (this->inspecting_.erase(consumer_id) == 0) {
     return;
   }
   for (auto &p : this->pipeline_) p->reset();
+}
+
+// Warn once when a battery stays in phase detection for good: a B2500 whose
+// detection fails (e.g. a second battery probing at the same moment moves
+// another phase too) never retries, and a Venus below its backup / discharge
+// cut-off SoC does not start detection until it is above it. Mirrors ct002.py
+// _note_stuck_inspection (issues #559, #703).
+void CT002Component::note_stuck_inspection_(const std::string &consumer_id, bool inspecting) {
+  if (!inspecting) {
+    auto it = this->inspecting_since_.find(consumer_id);
+    if (this->stuck_inspection_warned_.erase(consumer_id) > 0) {
+      const double minutes =
+          it != this->inspecting_since_.end() ? (this->now_seconds_() - it->second) / 60.0 : 0.0;
+      ESP_LOGI(TAG, "CT002: battery %s found its phase after %.0f min", consumer_id.c_str(), minutes);
+    }
+    if (it != this->inspecting_since_.end()) this->inspecting_since_.erase(it);
+    return;
+  }
+  const double now = this->now_seconds_();
+  const double since = this->inspecting_since_.emplace(consumer_id, now).first->second;
+  if (now - since >= STUCK_INSPECTION_WARN_SECONDS &&
+      this->stuck_inspection_warned_.insert(consumer_id).second) {
+    ESP_LOGW(TAG,
+             "CT002: battery %s has been detecting its phase (phase 0) for %.0f min and is not "
+             "steered meanwhile. A B2500 does not retry a failed detection: select the meter for "
+             "it again in the app (one battery at a time) or restart it. A Venus below its backup "
+             "/ discharge cut-off SoC does not detect until it is above it.",
+             consumer_id.c_str(), (now - since) / 60.0);
+  }
 }
 
 std::string CT002Component::consumer_key_(const std::string &meter_mac,
@@ -677,17 +717,38 @@ bool CT002Component::consumer_expired_(const Consumer &c, double now) const {
 CT002Component::PhaseReports CT002Component::collect_reports_by_phase_() const {
   PhaseReports out;
   const double now = this->now_seconds_();
+  // Respect the request's "participate" flag: a battery that opted out (7th
+  // field == 0) is not aggregated into the per-phase buckets or the count.
+  // Skip a consumer past its TTL per response, so a battery that drops off
+  // the network stops being counted at poll granularity rather than at the
+  // next cleanup interval, which removes the entry shortly after (issue
+  // #462). The real CT is slower here: it ages its slots in 30 s steps.
+  auto reporting = [&](const Consumer &c) {
+    return c.timestamp > 0.0 && c.participates && !this->consumer_expired_(c, now);
+  };
+  // Under active control, while the balancer asks any battery to charge, no
+  // discharge goes into the cross-talk fields: a charging Venus drops to 0 W
+  // the moment any *_dchrg_power is non-zero (its guard against charging from
+  // another battery), which would undo our own target. The discharge in
+  // question is typically a full battery passing PV through whose intent
+  // drifts up to its passthrough as the grid settles, so the per-battery
+  // filter below lets it out (issue #763).
+  bool any_charge_intent = false;
+  if (this->active_control_ && this->balancer_) {
+    for (const auto &kv : this->consumers_) {
+      if (!reporting(kv.second)) continue;
+      const size_t idx = bucket_index_for_phase(kv.second.phase);
+      if (idx < BUCKET_A || idx > BUCKET_ABC) continue;
+      const auto intent = this->balancer_->get_last_intent(kv.first);
+      if (intent.has_value() && *intent < 0.0f) {
+        any_charge_intent = true;
+        break;
+      }
+    }
+  }
   for (const auto &kv : this->consumers_) {
     const auto &c = kv.second;
-    if (c.timestamp <= 0.0) continue;
-    // Respect the request's "participate" flag: a battery that opted out (7th
-    // field == 0) is not aggregated into the per-phase buckets or the count.
-    if (!c.participates) continue;
-    // Skip a consumer past its TTL per response, so a battery that drops off
-    // the network stops being counted at poll granularity rather than at the
-    // next cleanup interval, which removes the entry shortly after (issue
-    // #462). The real CT is slower here: it ages its slots in 30 s steps.
-    if (this->consumer_expired_(c, now)) continue;
+    if (!reporting(c)) continue;
     const size_t idx = bucket_index_for_phase(c.phase);
     // Count every battery reporting into the bucket (regardless of power) so
     // relay mode can forward the real per-phase battery count (each battery
@@ -709,6 +770,7 @@ CT002Component::PhaseReports CT002Component::collect_reports_by_phase_() const {
           ((*intent <= 0.0f && power > 0.0f) || (*intent >= 0.0f && power < 0.0f))) {
         power = 0.0f;
       }
+      if (any_charge_intent && power > 0.0f) power = 0.0f;
     } else {
       // Relay mode forwards each battery's *reported* power, exactly like
       // the real CT (issue #457). x (inspection) consumers are never actively
@@ -776,32 +838,75 @@ std::pair<float, bool> CT002Component::peakshaving_(float total) const {
   // concentrates a sub-deadband correction on one battery. Mirrors
   // CT002._peakshaving.
   if (this->peakshaving_threshold_ <= 0.0f) return {total, false};
-  // Only the batteries the balancer steers count toward demand: one on a
-  // manual setpoint, paused, opted out, still detecting its phase or gone
-  // silent is not ours to move, so its output lowers demand the way solar does.
-  // Counting it would have the steered batteries cancel it out by charging from
-  // the grid.
-  const double now = this->now_seconds_();
+  // Only the batteries the balancer steers count toward demand (see
+  // steered_powers_). Counting the others would have the steered batteries
+  // cancel them out by charging from the grid.
   float steered_power = 0.0f;
   bool any_charging = false;
   bool any_discharging = false;
   bool all_near_zero = true;
-  for (const auto &kv : this->consumers_) {
-    const auto &c = kv.second;
-    if (c.timestamp <= 0.0 || !is_steered_phase(c.phase) || !c.active || !c.participates ||
-        c.manual_enabled)
-      continue;
-    if (this->consumer_expired_(c, now)) continue;
-    steered_power += c.power;
-    any_charging = any_charging || c.power < 0.0f;
-    any_discharging = any_discharging || c.power > 0.0f;
-    all_near_zero = all_near_zero && std::fabs(c.power) <= PEAKSHAVING_IDLE_BAND_W;
+  for (const float power : this->steered_powers_()) {
+    steered_power += power;
+    any_charging = any_charging || power < 0.0f;
+    any_discharging = any_discharging || power > 0.0f;
+    all_near_zero = all_near_zero && std::fabs(power) <= PEAKSHAVING_IDLE_BAND_W;
   }
   const float household_demand = total + steered_power;
   if (household_demand <= 0.0f) return {total, false};
   const bool hold = household_demand <= this->peakshaving_threshold_ && all_near_zero &&
                     any_charging && any_discharging;
   return {total - std::min(household_demand, this->peakshaving_threshold_), hold};
+}
+
+std::vector<float> CT002Component::steered_powers_() const {
+  // A battery on a manual setpoint, paused, opted out of control, still
+  // detecting its phase or gone silent is not ours to move, so it is left out:
+  // its output lowers household demand the way solar does. Mirrors
+  // CT002._steered_powers.
+  const double now = this->now_seconds_();
+  std::vector<float> out;
+  for (const auto &kv : this->consumers_) {
+    const auto &c = kv.second;
+    if (c.timestamp <= 0.0 || !is_steered_phase(c.phase) || !c.active || !c.participates ||
+        c.manual_enabled)
+      continue;
+    if (this->consumer_expired_(c, now)) continue;
+    out.push_back(c.power);
+  }
+  return out;
+}
+
+float CT002Component::discharge_cutoff_resume() const {
+  const float hysteresis = this->discharge_cutoff_hysteresis_.has_value()
+                               ? *this->discharge_cutoff_hysteresis_
+                               : this->discharge_cutoff_ * DISCHARGE_CUTOFF_DEFAULT_HYSTERESIS;
+  return std::max(0.0f, this->discharge_cutoff_ - hysteresis);
+}
+
+std::pair<float, bool> CT002Component::apply_discharge_cutoff_(float total) {
+  // Demand is the grid reading plus what the steered batteries deliver, so
+  // the batteries stepping back does not by itself release the cutoff: the
+  // grid takes over what they drop. While it holds, the total drives the
+  // steered batteries back to 0 W and peak shaving is skipped. It releases
+  // once demand is below the resume level and it has held for
+  // DISCHARGE_CUTOFF_MIN_HOLD_SECONDS. Mirrors CT002._discharge_cutoff.
+  if (this->discharge_cutoff_ <= 0.0f) return {total, false};
+  float demand = total;
+  for (const float power : this->steered_powers_()) demand += power;
+  const double now = this->now_seconds_();
+  if (!this->cutoff_since_.has_value()) {
+    if (demand <= this->discharge_cutoff_) return {total, false};
+    this->cutoff_since_ = now;
+    ESP_LOGI(TAG, "Discharge cutoff: household demand %.0fW is above %.0fW, stopping the batteries",
+             demand, this->discharge_cutoff_);
+  } else if (demand < this->discharge_cutoff_resume() &&
+             now - *this->cutoff_since_ >= DISCHARGE_CUTOFF_MIN_HOLD_SECONDS) {
+    this->cutoff_since_.reset();
+    ESP_LOGI(TAG, "Discharge cutoff: household demand %.0fW is below %.0fW, resuming the batteries",
+             demand, this->discharge_cutoff_resume());
+    return {total, false};
+  }
+  return {total - demand, true};
 }
 
 std::vector<float> CT002Component::compute_smooth_target_(const std::vector<float> &values,
@@ -842,7 +947,12 @@ std::vector<float> CT002Component::compute_smooth_target_(const std::vector<floa
   // back), NOT the sum of the balancer's per-phase output targets.
   // mqtt_insights publishes this as the device-level smooth_target sensor.
   this->last_smooth_target_ = grid_total;
-  const auto shaved = this->peakshaving_(grid_total);
+  auto shaved = this->apply_discharge_cutoff_(grid_total);
+  if (shaved.second) {
+    shaved.second = false;  // no per-battery idle hold while cut off
+  } else {
+    shaved = this->peakshaving_(grid_total);
+  }
   auto out_arr = this->balancer_->compute_target(consumer_id, mode, reports, shaved.first,
                                                  inactive, manual, values, shaved.second);
   for (size_t i = 0; i < 3; ++i) this->last_target_[i] = out_arr[i];
@@ -969,6 +1079,12 @@ void CT002Component::dump_config() {
   ESP_LOGCONFIG(TAG, "  Active Control: %s", YESNO(this->active_control_));
   ESP_LOGCONFIG(TAG, "  Peak Shaving Threshold: %.0f W%s", this->peakshaving_threshold_,
                 this->peakshaving_threshold_ > 0.0f ? "" : " (off)");
+  if (this->discharge_cutoff_ > 0.0f) {
+    ESP_LOGCONFIG(TAG, "  Discharge Cutoff: above %.0f W, resume below %.0f W",
+                  this->discharge_cutoff_, this->discharge_cutoff_resume());
+  } else {
+    ESP_LOGCONFIG(TAG, "  Discharge Cutoff: off");
+  }
   // uint32_t is `long unsigned` on xtensa, so %u needs the cast to match
   // (lossless — both are 32 bits here and on the host build).
   ESP_LOGCONFIG(TAG, "  Max Sensor Age: %u ms", static_cast<unsigned>(this->max_sensor_age_ms_));
@@ -1234,6 +1350,8 @@ void CT002Component::evict_stale_consumers_() {
     // poll that ends the sweep, so drop it here rather than leave it marked as
     // inspecting forever (mirrors Python's _cleanup_consumers).
     this->inspecting_.erase(id);
+    this->inspecting_since_.erase(id);
+    this->stuck_inspection_warned_.erase(id);
   }
   if (!stale.empty()) {
     ESP_LOGD(TAG, "Evicted %u stale consumer(s)", static_cast<unsigned>(stale.size()));

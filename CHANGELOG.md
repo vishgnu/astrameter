@@ -2,6 +2,27 @@
 
 ## 2.5.0
 
+- **Fixed** AstraMeter crashing at startup on Windows, and the dashboard's save and restart failing there; both now work as they do on Linux.
+
+- **Added** a discharge cutoff: while household demand is above a set level, for example while an electric water heater runs, the batteries stop discharging and resume once it drops again. Set `DISCHARGE_CUTOFF` under `[CT002]`.
+
+- **Added** reading a real Marstek CT002 or CT003 on an ESP32, so the board can take its grid power from the CT and steer the batteries itself: add a `marstek_meter` sensor with the CT's IP.
+
+- **Fixed** Modbus TCP power meters getting stuck on stale readings after a timeout; AstraMeter now reconnects automatically and resumes reading fresh values when the meter responds again. ([#786](https://github.com/tomquist/astrameter/pull/786))
+
+- **Added** the Shelly Pro EM-50 as a power source, so AstraMeter can read it directly instead of through Home Assistant: set `TYPE = PROEM50` under `[SHELLY]` ([#781](https://github.com/tomquist/astrameter/pull/781)).
+
+- **Added** digest authentication to the JSON over HTTP power source, so it can read devices such as a Shelly Gen2+ with a login enabled: set `AUTH = digest` under `[JSON_HTTP]` ([#782](https://github.com/tomquist/astrameter/pull/782)).
+
+- **Fixed** batteries charging on and off with active control once a full Venus passes its PV surplus to the grid; the others now keep charging steadily ([#763](https://github.com/tomquist/astrameter/issues/763), [#771](https://github.com/tomquist/astrameter/pull/771)).
+
+- **Added** a warning when a battery is stuck detecting its phase for five minutes, with what to do: a B2500 never retries a failed detection, and a Venus below its backup SoC waits until it is above it ([#559](https://github.com/tomquist/astrameter/issues/559), [#703](https://github.com/tomquist/astrameter/issues/703), [#772](https://github.com/tomquist/astrameter/pull/772)).
+
+- **Fixed** the dashboard on an ESP32 refusing every control with "Invalid request: body not received" on ESPHome 2026.7 and later ([#787](https://github.com/tomquist/astrameter/issues/787), [#788](https://github.com/tomquist/astrameter/pull/788)).
+
+
+## 2.5.0
+
 - **Added** separate efficiency-mode thresholds for charging and discharging, so two batteries can share discharging early while charging stays on one battery until the surplus is large. Set `MIN_EFFICIENT_CHARGE_POWER` and/or `MIN_EFFICIENT_DISCHARGE_POWER` ([#642](https://github.com/tomquist/astrameter/issues/642), [#755](https://github.com/tomquist/astrameter/pull/755)).
 
 - **Added** a minimum and maximum charge and discharge power per battery, so a battery stays idle instead of running at a few watts where it is least efficient, or is held below a limit you can change live. Set `MIN_*_POWER` / `MAX_*_POWER` and optionally `MIN_POWER_HYSTERESIS`, or per battery in Home Assistant ([#721](https://github.com/tomquist/astrameter/issues/721), [#752](https://github.com/tomquist/astrameter/pull/752)).

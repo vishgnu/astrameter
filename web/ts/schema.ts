@@ -37,7 +37,7 @@ export interface Field {
 
 /** How a source is read on an ESP32 (see docs/esphome-powermeters.md). */
 export interface EsphomeSpec {
-  kind: "homeassistant" | "mqtt" | "sml" | "dsmr" | "modbus" | "http" | "tibber_pulse" | "unsupported";
+  kind: "homeassistant" | "mqtt" | "sml" | "dsmr" | "modbus" | "http" | "tibber_pulse" | "marstek_meter" | "unsupported";
   tier: "native" | "generic" | "alternate" | "unsupported";
   note: string;
   url1?: (f: Fields) => string;
@@ -94,6 +94,7 @@ export const SHELLY_TYPES: Option[] = [
   { value: "EM", label: "Shelly EM" },
   { value: "3EM", label: "Shelly 3EM" },
   { value: "3EMPro", label: "Shelly 3EM Pro" },
+  { value: "PROEM50", label: "Shelly Pro EM-50" },
 ];
 
 // Device types AstraMeter can emulate (Python add-on). ct002/ct003 emulate
@@ -283,6 +284,7 @@ export const PER_METER_TUNING: Field[] = [
 //   'sml' native sml component          'modbus' native modbus_controller
 //   'http' generic http_request poll    'unsupported' no ESP path yet
 //   'tibber_pulse' this repo's tibber_pulse component (Pulse Bridge over LAN)
+//   'marstek_meter' this repo's marstek_meter component (a real CT over UDP)
 
 /**
  * Parse a CHANNELS value into positive decimal integers.
@@ -332,7 +334,7 @@ export const POWERMETERS: Powermeter[] = [
     label: "Shelly energy meter",
     section: "SHELLY",
     blurb:
-      "A Shelly plug or energy meter (1PM, Plus 1PM, EM, 3EM, 3EM Pro) on your local network.",
+      "A Shelly plug or energy meter (1PM, Plus 1PM, EM, 3EM, 3EM Pro, Pro EM-50) on your local network.",
     docPython: "docs/powermeters.md#shelly",
     docEsphome: "docs/esphome-powermeters.md#shelly",
     fields: [
@@ -348,15 +350,19 @@ export const POWERMETERS: Powermeter[] = [
       { key: "IP", label: "IP address", help: "The Shelly's local IP, e.g. 192.168.1.100.", type: "text", placeholder: "192.168.1.100", required: true },
       { key: "USER", label: "Username", help: "Only if you protected the Shelly web UI with a login.", type: "text", placeholder: "(optional)" },
       { key: "PASS", label: "Password", help: "Only if you set a login on the Shelly.", type: "password", placeholder: "(optional)" },
-      { key: "METER_INDEX", label: "Meter index", help: "Which channel to read (e.g. meter1). Leave blank for the default.", type: "text", placeholder: "meter1", advanced: true },
+      { key: "METER_INDEX", label: "Meter index", help: "Which channel to read (e.g. meter1; 0 or 1 on a Pro EM-50). Leave blank for the default.", type: "text", placeholder: "meter1", advanced: true },
     ],
     esphome: {
       kind: "http",
       tier: "generic",
-      note: "Polls the Shelly's HTTP API. Single-phase reads RPC apower; 3-phase reads EM.GetStatus.",
-      url1: (f) => `http://${f.IP || "192.168.1.100"}/rpc/Switch.GetStatus?id=0`,
+      note: "Polls the Shelly's HTTP API. Single-phase reads RPC apower (act_power from EM1.GetStatus on a Pro EM-50); 3-phase reads EM.GetStatus.",
+      url1: (f) =>
+        f.TYPE === "PROEM50"
+          ? `http://${f.IP || "192.168.1.100"}/rpc/EM1.GetStatus?id=${String(f.METER_INDEX ?? "").trim() || "0"}`
+          : `http://${f.IP || "192.168.1.100"}/rpc/Switch.GetStatus?id=0`,
       url3: (f) => `http://${f.IP || "192.168.1.100"}/rpc/EM.GetStatus?id=0`,
-      lambda1: 'id(grid_l1).publish_state(root["apower"]);',
+      lambda1: (f) =>
+        `id(grid_l1).publish_state(root["${f.TYPE === "PROEM50" ? "act_power" : "apower"}"]);`,
       lambda3:
         'id(grid_l1).publish_state(root["a_act_power"]);\n                    id(grid_l2).publish_state(root["b_act_power"]);\n                    id(grid_l3).publish_state(root["c_act_power"]);',
       warn: (f) =>
@@ -641,8 +647,20 @@ export const POWERMETERS: Powermeter[] = [
     fields: [
       { key: "URL", label: "URL", type: "text", placeholder: "http://example.com/api", required: true, help: "The endpoint returning JSON." },
       { key: "JSON_PATHS", label: "JSON path(s)", type: "text", placeholder: "$.power", phase: true, help: "JSONPath to the value. For 3-phase, give one path per phase. Supports extensions like `.split(...)` to strip a unit." },
-      { key: "USERNAME", label: "Username", type: "text", placeholder: "(optional)", advanced: true, help: "HTTP basic-auth user." },
-      { key: "PASSWORD", label: "Password", type: "password", placeholder: "(optional)", advanced: true, help: "HTTP basic-auth password." },
+      { key: "USERNAME", label: "Username", type: "text", placeholder: "(optional)", advanced: true, help: "HTTP auth user." },
+      { key: "PASSWORD", label: "Password", type: "password", placeholder: "(optional)", advanced: true, help: "HTTP auth password." },
+      {
+        key: "AUTH",
+        label: "Auth method",
+        type: "select",
+        default: "",
+        options: [
+          { value: "", label: "Basic (default)" },
+          { value: "digest", label: "Digest" },
+        ],
+        advanced: true,
+        help: "How the username and password are sent. Pick Digest for a Shelly Gen2+ (Pro, Plus, Gen3) with a login.",
+      },
       { key: "HEADERS", label: "Extra headers", type: "text", placeholder: "Authorization: Bearer token", advanced: true, help: "Separate multiple with ';'. Format: 'Key: Value'." },
     ],
     esphome: {
@@ -654,6 +672,11 @@ export const POWERMETERS: Powermeter[] = [
       headersField: "HEADERS",
       jsonPathsField: "JSON_PATHS",
       basicAuthFields: ["USERNAME", "PASSWORD"],
+      warn: (f) =>
+        String(f.AUTH ?? "").trim().toLowerCase() === "digest" &&
+        (String(f.USERNAME ?? "").trim() || String(f.PASSWORD ?? "").trim())
+          ? "ESPHome's http_request only speaks basic auth, not digest. Remove the device's login, or read it through MQTT or Home Assistant instead."
+          : null,
     },
   },
   {
@@ -741,7 +764,11 @@ export const POWERMETERS: Powermeter[] = [
       { key: "TYPE", label: "CT type", type: "select", default: "", options: [{ value: "", label: "Detect" }, { value: "HME-4", label: "HME-4 (CT002)" }, { value: "TPM2-0", label: "TPM2-0 (newer CT002, TPM2-100CT)" }, { value: "HME-3", label: "HME-3 (CT003)" }], advanced: true, help: "Leave on Detect: each type is tried until the CT answers." },
       { key: "POLL_INTERVAL", label: "Poll interval (seconds)", type: "number", default: "1", placeholder: "1", advanced: true, help: "How often to ask the CT in the background. A battery waiting for a reading makes AstraMeter ask at once, so this doesn't slow steering." },
     ],
-    esphome: { kind: "unsupported", tier: "unsupported", note: "There is no ESPHome component that reads a real Marstek CT yet. Use the Python add-on for this meter." },
+    esphome: {
+      kind: "marstek_meter",
+      tier: "native",
+      note: "Read with AstraMeter's marstek_meter component, which polls the CT over your LAN the way a battery does. Always all three phases: the batteries find their phase from them.",
+    },
   },
   {
     id: "fritz",
@@ -938,6 +965,8 @@ export const CT_BASIC: Field[] = [
 export const CT_ACTIVE: Field[] = [
   { key: "ACTIVE_CONTROL", ey: "active_control", label: "Active control", help: "On (default): the emulator smooths the reading, splits the target across batteries and balances them. Off: relay raw readings and let batteries decide.", type: "select", default: "", options: [{ value: "", label: "Default (on)" }, { value: "True", label: "On" }, { value: "False", label: "Off" }] },
   { key: "PEAKSHAVING_THRESHOLD", ey: "peakshaving_threshold", label: "Peak shaving threshold (W)", help: "For tariffs that bill on peak demand: the batteries only cover net demand above this. Below it they stay idle instead of covering everyday load; solar surplus still charges them. 0 = off. Adjustable live from the dashboard or Home Assistant.", type: "number", placeholder: "0" },
+  { key: "DISCHARGE_CUTOFF", ey: "discharge_cutoff", label: "Discharge cutoff (W)", help: "For a large load the batteries should leave to the grid, such as an electric water heater: while household demand is above this, the batteries stop discharging. Takes precedence over peak shaving. 0 = off.", type: "number", placeholder: "0" },
+  { key: "DISCHARGE_CUTOFF_HYSTERESIS", ey: "discharge_cutoff_hysteresis", label: "Discharge cutoff hysteresis (W)", help: "How far below the cutoff demand must fall before the batteries resume. Cutoff 2500 with 1000 here: they stop above 2500 W and resume below 1500 W. Empty = 20% of the cutoff.", type: "number", placeholder: "(20% of the cutoff)" },
 ];
 
 export const CT_BALANCER: Field[] = [

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -70,6 +71,10 @@ enum PhaseBucket : size_t {
 constexpr double ADAPTIVE_TTL_POLL_MULTIPLIER = 2.0;
 constexpr double ADAPTIVE_TTL_MIN_SECONDS = 5.0;
 constexpr double ADAPTIVE_TTL_FALLBACK_SECONDS = 30.0;
+// A battery still detecting its phase (polling with phase "0") this long is
+// stuck; warned about once per sweep. Mirrors ct002.py
+// STUCK_INSPECTION_WARN_SECONDS (issues #559, #703).
+constexpr double STUCK_INSPECTION_WARN_SECONDS = 300.0;
 
 // A run of this many consecutive nonzero sub-1 W readings on a phase whose
 // sensor declares no unit_of_measurement triggers a one-shot "input looks
@@ -211,6 +216,12 @@ class CT002Component : public Component {
   void set_udp_port(uint16_t v) { this->udp_port_ = v; }
   void set_active_control(bool v) { this->active_control_ = v; }
   void set_peakshaving_threshold(float threshold);
+  // Household demand (W) above which the batteries stop discharging; 0 = off.
+  void set_discharge_cutoff(float watts) { this->discharge_cutoff_ = std::max(0.0f, watts); }
+  // How far below the cutoff demand must fall to resume them; unset = 20% of it.
+  void set_discharge_cutoff_hysteresis(float watts) {
+    this->discharge_cutoff_hysteresis_ = std::max(0.0f, watts);
+  }
   void set_max_sensor_age_ms(uint32_t v) { this->max_sensor_age_ms_ = v; }
 #ifdef USE_CT002_TEST_HOOKS
   // Enable the test-control UDP server on this port. Only compiled when the
@@ -352,6 +363,10 @@ class CT002Component : public Component {
   // HA reflects the configured state instead of always reading "running".
   bool active_control() const { return this->active_control_; }
   float peakshaving_threshold() const { return this->peakshaving_threshold_; }
+  float discharge_cutoff() const { return this->discharge_cutoff_; }
+  // Household demand (W) below which the discharge cutoff releases (mirrors
+  // CT002.discharge_cutoff_resume in ct002.py).
+  float discharge_cutoff_resume() const;
   // Fixed TTL (seconds) after which a silent consumer is evicted from the
   // tracking map. When never called (the YAML default), eviction is adaptive
   // — ~2 missed poll cycles per consumer — matching Python's
@@ -456,6 +471,7 @@ class CT002Component : public Component {
   // _sync_inspection_filters — see its docstring for the full rationale
   // (issue #652).
   void sync_inspection_filters_(const std::string &consumer_id, bool inspecting);
+  void note_stuck_inspection_(const std::string &consumer_id, bool inspecting);
 
   // Folds the gap since the previous reply to this consumer into its
   // answer_interval. Called right after a response goes out.
@@ -487,6 +503,13 @@ class CT002Component : public Component {
   // and says whether the steered batteries should idle at 0 W (mirrors
   // CT002._peakshaving in ct002.py).
   std::pair<float, bool> peakshaving_(float total) const;
+  // What each battery the balancer steers is delivering right now (mirrors
+  // CT002._steered_powers in ct002.py).
+  std::vector<float> steered_powers_() const;
+  // Hands the balancer a total that stops the steered batteries while
+  // household demand is above discharge_cutoff_, and says whether it holds
+  // (mirrors CT002._discharge_cutoff in ct002.py).
+  std::pair<float, bool> apply_discharge_cutoff_(float total);
   // Sum of the power reported by batteries still detecting their phase, added
   // back onto the grid active control steers on so the steered batteries do
   // not cancel a detection probe (mirrors CT002._probe_output in ct002.py).
@@ -510,6 +533,10 @@ class CT002Component : public Component {
   uint16_t udp_port_{12345};
   bool active_control_{true};
   float peakshaving_threshold_{0.0f};
+  float discharge_cutoff_{0.0f};
+  std::optional<float> discharge_cutoff_hysteresis_{};
+  // When the discharge cutoff engaged, or empty while it is released.
+  std::optional<double> cutoff_since_{};
   uint32_t max_sensor_age_ms_{30000};
   // Fixed eviction TTL for stale consumers, in seconds (Python:
   // consumer_ttl). Unset (default) = adaptive per-consumer TTL derived from
@@ -562,6 +589,10 @@ class CT002Component : public Component {
   // Consumers whose last poll was an inspection poll (phase "0"), mirroring
   // ct002.py's _inspecting.
   std::unordered_set<std::string> inspecting_;
+  // When each inspecting consumer started, and those already warned about
+  // (mirrors ct002.py _inspecting_since / _stuck_inspection_warned).
+  std::unordered_map<std::string, double> inspecting_since_;
+  std::unordered_set<std::string> stuck_inspection_warned_;
 
   // Pending wrapper configs captured before setup() — applied at setup()
   // time when the SensorBackedPowermeter exists.

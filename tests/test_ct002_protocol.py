@@ -349,6 +349,35 @@ def test_ct002_discharging_battery_with_small_correction_keeps_dchrg_signal() ->
     assert response[15] == "0"  # A_chrg_power stays 0
 
 
+def test_ct002_hides_discharge_while_another_battery_is_told_to_charge() -> None:
+    """Regression for #763: a full Venus D passes 300 W of PV through and its
+    intent has drifted positive (its share of a small surplus no longer covers
+    the passthrough), while the Venus E on phase B is told to charge.  A
+    charging Venus drops to 0 W on any non-zero *_dchrg_power, so the
+    passthrough must stay out of the cross-talk fields."""
+    device = CT002()
+    request = CT002Request.from_fields(
+        ["VNSE3-0", "AABBCCDDEEFF", "HME-4", "112233445566", "B", "-800"]
+    )
+    device._update_consumer_report("venus-d", phase="A", power=300)
+    device._consumers["venus-d"].last_instructed_power = 290.0
+    device._balancer._get_consumer("venus-d").last_intent = 290.0
+    device._update_consumer_report("venus-e", phase="B", power=-800)
+    device._consumers["venus-e"].last_instructed_power = -810.0
+    device._balancer._get_consumer("venus-e").last_intent = -810.0
+
+    response = device._build_response_fields(request=request, values=[0, -10, 0])
+
+    assert response[20] == "0"  # A_dchrg_power: no discharge while B charges
+    assert response[16] == "-810"  # B_chrg_power still carries the charge
+
+    # Once nobody is told to charge, a real discharge is forwarded again.
+    device._balancer._get_consumer("venus-e").last_intent = 0.0
+    device._consumers["venus-e"].last_instructed_power = 0.0
+    response = device._build_response_fields(request=request, values=[0, 0, 0])
+    assert response[20] == "290"
+
+
 async def _drive_request(
     device: CT002,
     battery_mac: str,
@@ -875,3 +904,35 @@ def test_stale_consumer_drops_out_of_aggregation_before_cleanup_runs() -> None:
     assert "b" in device._consumers  # cleanup hasn't run yet
     assert by_phase["A"].count == 1
     assert by_phase["A"].dchrg_power == 100  # b's 50 W is gone
+
+
+def test_ct002_warns_once_about_a_battery_stuck_in_phase_detection(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Issues #559 / #703: a battery that keeps polling with phase '0' for
+    minutes is stuck (a B2500 never retries a failed detection, a Venus below
+    its backup SoC never starts one), so say so once, and again only for a
+    later sweep."""
+    clock = _StepClock()
+    device = CT002(clock=clock)
+
+    def stuck() -> list[str]:
+        return [r.message for r in caplog.records if "detecting its phase" in r.message]
+
+    with caplog.at_level(logging.INFO):
+        for _ in range(60):  # 4.9 min of inspection polls
+            device._sync_inspection_filters("b2500", True)
+            clock.advance(4.9)
+        assert stuck() == []
+        for _ in range(10):
+            device._sync_inspection_filters("b2500", True)
+            clock.advance(5.0)
+        assert len(stuck()) == 1
+        assert "b2500" in stuck()[0] and "5 min" in stuck()[0]
+
+        device._sync_inspection_filters("b2500", False)
+        assert any("found its phase" in r.message for r in caplog.records)
+        device._sync_inspection_filters("b2500", True)  # a new, short sweep
+        clock.advance(30.0)
+        device._sync_inspection_filters("b2500", True)
+        assert len(stuck()) == 1

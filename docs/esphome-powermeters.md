@@ -102,7 +102,7 @@ config validation. They are all optional and independent of each other.
 - [HomeWizard](#homewizard) — 🟠 Alternate (local v1 HTTP, or native P1)
 - [Enphase Envoy (IQ Gateway)](#enphase-envoy-iq-gateway) — 🔴 Not yet available
 - [SMA Energy Meter](#sma-energy-meter) — 🔴 Not yet available
-- [Marstek CT002 / CT003](#marstek-ct002--ct003) — 🔴 Not yet available
+- [Marstek CT002 / CT003](#marstek-ct002--ct003) — 🟢 Native (AstraMeter's `marstek_meter` component)
 - [FRITZ!Smart Energy 250](#fritzsmart-energy-250) — 🟠 Alternate (via Home Assistant)
 - [Fronius Smart Meter](#fronius-smart-meter) — 🔵 Generic
 - [Refoss / Meross energy monitor](#refoss--meross-energy-monitor) — 🔵 Generic
@@ -218,6 +218,13 @@ response. Both work — use whichever your setup needs.)
 
 Gen1 (Shelly 1PM/EM/3EM) expose `http://<ip>/status` with a `meters[]` /
 `emeters[]` array. Point the lambda at `root["emeters"][0]["power"]` and so on.
+
+Shelly Pro EM-50 (RPC `EM1.GetStatus`, one component per clamp): use the
+single-phase config above with
+`url: http://192.168.1.100/rpc/EM1.GetStatus?id=0` (`id=1` for the second
+clamp) and `root["act_power"]` in the lambda. As with every Shelly here, turn
+the Shelly's login off: its RPC API wants digest auth, which `http_request`
+doesn't speak.
 
 **Native alternative:** Shelly hardware is ESP-based, so you can flash ESPHome
 onto it and read its onboard energy chip (BL0942 / ADE7953 / ADE7880) as a
@@ -679,7 +686,11 @@ For three-phase, subscribe to three topics (or read three fields) into
 
 **Tier: 🟢 Native** (generic `http_request`). Point the URL at your endpoint
 and set the lambda to your JSON field. The `http_request.get` action supports
-headers and basic auth:
+headers and basic auth, but not digest auth, so a `[JSON_HTTP]` config with
+`AUTH = digest` needs the device's login removed to work on an ESP32. Without
+its login, anyone on your network can reach everything the login protected,
+not just the reading: restrict the device's network access, or read it through
+MQTT or Home Assistant instead.
 
 ```yaml
 external_components:
@@ -986,20 +997,47 @@ protocol as implemented by [sma2mqtt](https://github.com/vindolin/sma2mqtt) and
 
 ## Marstek CT002 / CT003
 
-**Tier: 🔴 Not yet available.** There is no ESPHome component that reads a
-real Marstek CT yet. The Python `[MARSTEK_METER]` source polls the CT on UDP
-port 12345 the way a battery does: phase `0`, power `0`, `participate = 0`,
-the CT's type, and its MAC or the wildcard `000000000000`. It takes
-`A/B/C_phase_power` from the reply. The protocol is documented in
+**Tier: 🟢 Native.** AstraMeter's `marstek_meter` component reads a real
+Marstek CT on the ESP, the way the Python `[MARSTEK_METER]` source does. It
+polls the CT on UDP port 12345 like a battery that takes no part (phase `0`,
+power `0`, `participate = 0`), from a port of its own, so it never collides
+with `ct002:` on the same board. It takes `A/B/C_phase_power` from the reply.
+The protocol is documented in
 [ct002-ct003-protocol.md](ct002-ct003-protocol.md).
 
-*To implement:* a sensor platform on the ESP that sends that request from its
-own port (the CT replies to the request's source port, so it never collides
-with `ct002:` on 12345) and parses the reply with the `ct002` component's
-existing `parse_request`. It must keep the same guards: announce a battery MAC
-starting with `02a57e` (the `ct002:` emulator drops those) and refuse replies
-naming the emulator's own `ct_mac`. Reference:
-`src/astrameter/powermeter/marstek_meter.py`.
+```yaml
+external_components:
+  - source: github://tomquist/astrameter@develop
+    components: [ct002, marstek_meter]
+
+sensor:
+  - platform: marstek_meter
+    ip: 192.168.1.50          # the CT's address; give it a fixed one in your router
+    # mac: AA:BB:CC:DD:EE:FF  # optional: learned from the CT's first reply
+    # ct_type: HME-4          # optional: HME-4, TPM2-0 or HME-3; detected
+    # update_interval: 1s     # how often the CT is asked
+    power_l1:
+      id: grid_l1
+    power_l2:
+      id: grid_l2
+    power_l3:
+      id: grid_l3
+
+ct002:
+  power_sensor_l1: grid_l1
+  power_sensor_l2: grid_l2
+  power_sensor_l3: grid_l3
+```
+
+Read all three phases, even with one battery: the batteries find their phase
+from the per-phase readings. `power:` adds the total as a sensor of its own.
+
+Pair the batteries with the board's CT, not the real one. A battery still on
+the real CT is steered by both; the log warns about it. The component needs
+`ct002:` on the same board. It refuses to read that emulator's own CT, and
+announces a battery MAC starting with `02a57e`, which every AstraMeter
+emulator drops. When the CT stops answering, the sensors go to `NaN` after
+`max_age` (default 10 s), and `ct002:` stops steering on the last reading.
 
 ## FRITZ!Smart Energy 250
 

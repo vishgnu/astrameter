@@ -121,6 +121,8 @@ _CT_FIELDS = (
     "ct_mac",
     "active_control",
     "peakshaving_threshold",
+    "discharge_cutoff",
+    "discharge_cutoff_hysteresis",
     "min_efficient_power",
     "min_efficient_charge_power",
     "min_efficient_discharge_power",

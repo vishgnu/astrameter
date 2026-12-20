@@ -140,6 +140,8 @@ def _build_ct002(
         debug_status=debug_status,
         active_control=ct.active_control,
         peakshaving_threshold=ct.peakshaving_threshold,
+        discharge_cutoff=ct.discharge_cutoff,
+        discharge_cutoff_hysteresis=ct.discharge_cutoff_hysteresis,
         balancer=_balancer_config(ct),
         saturation_detection=ct.saturation_detection,
         saturation_alpha=ct.saturation_alpha,
@@ -804,7 +806,10 @@ def main() -> None:
 
 
 async def _start_web_server(
-    config: AppConfig, general: GeneralSettings, registry: StatusRegistry
+    config: AppConfig,
+    general: GeneralSettings,
+    registry: StatusRegistry,
+    on_restart: Callable[[], None],
 ) -> WebServer | None:
     """The web server that outlives every device cycle, or ``None`` for none.
 
@@ -822,6 +827,7 @@ async def _start_web_server(
             enable_web_config=general.web_config_enabled,
             status=registry,
             allowed_hosts=general.dashboard_allowed_hosts,
+            on_restart=on_restart,
         )
         if not await web_server.start():
             logger.error("Failed to start web server")
@@ -868,17 +874,14 @@ async def _supervise(
     server is only possible with exactly one loop per process — which is why
     the restart is an :class:`asyncio.Event` rather than a re-``asyncio.run``.
     """
-    loop = asyncio.get_running_loop()
     restart = asyncio.Event()
 
-    def _on_sigusr1() -> None:
+    def _request_restart() -> None:
         registry.restart_pending = True
         registry.bump()
         restart.set()
 
-    loop.add_signal_handler(signal.SIGUSR1, _on_sigusr1)
-
-    web_server = await _start_web_server(config, general, registry)
+    web_server = await _start_web_server(config, general, registry, _request_restart)
 
     try:
         while True:
@@ -938,7 +941,6 @@ async def _supervise(
             _adopt_config(registry, config, general, args, web_server)
             registry.bump()
     finally:
-        loop.remove_signal_handler(signal.SIGUSR1)
         if web_server:
             logger.info("Stopping web server...")
             try:

@@ -49,6 +49,7 @@ from astrameter.powermeter import (
     Shelly3EMPro,
     ShellyEM,
     ShellyPlus1PM,
+    ShellyProEM50,
     Sml,
     Tasmota,
     TibberPulse,
@@ -85,6 +86,7 @@ def test_create_client_filter() -> None:
         ("EM", ShellyEM),
         ("3EM", ShellyEM),
         ("3EMPro", Shelly3EMPro),
+        ("PROEM50", ShellyProEM50),
     ],
 )
 def test_create_shelly_powermeter(shelly_type: str, expected: type[Powermeter]) -> None:
@@ -520,6 +522,27 @@ def test_create_json_http_powermeter() -> None:
     except Exception as e:
         if "Connection" not in str(e):
             raise
+
+
+def test_create_json_http_powermeter_reads_auth() -> None:
+    """AUTH picks the scheme; leaving it out keeps basic auth."""
+    from astrameter.powermeter.json_http import JsonHttpPowermeter
+
+    config = configparser.ConfigParser()
+    config["JSON_HTTP"] = {
+        "URL": "http://localhost",
+        "JSON_PATHS": "$.power",
+        "USERNAME": "u",
+        "PASSWORD": "p",
+        "AUTH": "digest",
+    }
+    meter = create_json_http_powermeter("JSON_HTTP", config)
+    assert isinstance(meter, JsonHttpPowermeter)
+    assert meter.auth_method == "digest"
+    del config["JSON_HTTP"]["AUTH"]
+    meter = create_json_http_powermeter("JSON_HTTP", config)
+    assert isinstance(meter, JsonHttpPowermeter)
+    assert meter.auth_method == "basic"
 
 
 def test_create_tq_em_powermeter() -> None:

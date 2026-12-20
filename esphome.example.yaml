@@ -109,6 +109,11 @@ ct002:
   #                                # false → forward raw grid readings as-is
   # peakshaving_threshold: 0       # >0 → batteries only cover net demand
   #                                # above this many W (capacity tariffs)
+  # discharge_cutoff: 0            # >0 → batteries stop discharging while
+  #                                # household demand is above this many W
+  #                                # (e.g. an electric water heater)
+  # discharge_cutoff_hysteresis: 500  # resume below cutoff minus this;
+  #                                # unset = 20% of the cutoff
   # max_sensor_age: 30s            # treat the input as 0 if no sensor update
   #                                # arrives within this window
   # consumer_ttl: 120s             # fixed eviction window for a silent battery;
