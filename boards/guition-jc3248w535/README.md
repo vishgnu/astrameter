@@ -37,7 +37,7 @@ The grid reading is a test value, set on the details page or on
 
 ## Settings worth knowing
 
-- `rotation` (top of the YAML): `180` or `0`, whichever way up the board hangs.
+- `rotation` (top of the YAML): `0` or `180`, whichever way up the board hangs.
   The pages are laid out for portrait.
 - `discharge_cutoff: 2500` under `ct002:`: the batteries stop discharging above
   2500 W of household demand and resume below 2000 W. `0` turns it off.

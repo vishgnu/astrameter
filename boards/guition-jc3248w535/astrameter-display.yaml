@@ -19,7 +19,7 @@
 substitutions:
   # 0 or 180 (portrait), 90 or 270 (landscape): which way round the board hangs.
   # The pages are laid out for portrait.
-  rotation: "180"
+  rotation: "0"
   # REAL CT: the CT's fixed IP address.
   ct_ip: "192.168.178.50"
 
