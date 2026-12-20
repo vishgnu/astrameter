@@ -13,9 +13,7 @@ import errno
 import json
 import os
 import shutil
-import signal
 import tempfile
-import threading
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
@@ -150,14 +148,20 @@ class WebServer:
         enable_web_config: bool | None = None,
         status: StatusRegistry | None = None,
         allowed_hosts: str | Iterable[str] | None = None,
+        on_restart: Callable[[], None] | None = None,
     ) -> None:
-        """Initialise the service; call ``start()`` to bind the port."""
+        """Initialise the service; call ``start()`` to bind the port.
+
+        *on_restart* restarts the device cycle for ``POST /api/restart``; it
+        runs on the event loop. Without it the route refuses.
+        """
         self.port = port
         self.bind_address = bind_address
         self.config_path = config_path
         self.enable_web_config = enable_web_config
         self.status = status
         self.allowed_hosts = parse_allowed_hosts(allowed_hosts)
+        self._on_restart = on_restart
         # The dashboard hides its Configuration tab when the backend names no
         # config_mode, which is how an ESPHome device says it has nothing to
         # edit. Say the same here when the editor is off, so the tab is never
@@ -872,18 +876,19 @@ class WebServer:
         return json_response({"success": True})
 
     async def _handle_api_restart(self, request: web.Request) -> web.StreamResponse:
-        """Acknowledge POST /api/restart and schedule an in-process restart via SIGUSR1."""
+        """Acknowledge POST /api/restart and schedule an in-process restart."""
         if self.status is not None and not self._may_write(request):
             return forbidden()
+        if self._on_restart is None:
+            return error_response("Restart is not available", status=503)
         logger.info("Restart requested by %s", self._actor(request))
         if self.status is not None:
             self.status.restart_pending = True
             self.status.bump()
-        # SIGUSR1 so the handler in main.py restarts the device cycle instead
-        # of exiting.  The web server itself survives it.
-        threading.Timer(
-            RESTART_GRACE_S, lambda: os.kill(os.getpid(), signal.SIGUSR1)
-        ).start()
+        # Called on the loop rather than through a signal, which Windows lacks.
+        # Deferred so the 202 is on the wire before the device cycle stops; the
+        # web server itself survives the restart.
+        asyncio.get_running_loop().call_later(RESTART_GRACE_S, self._on_restart)
         return json_response({"restarting": True}, status=202)
 
     async def _handle_not_found(self, request: web.Request) -> web.StreamResponse:

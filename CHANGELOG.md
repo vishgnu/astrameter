@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Fixed** AstraMeter crashing at startup on Windows, and the dashboard's save and restart failing there; both now work as they do on Linux.
+
 - **Fixed** Modbus TCP power meters getting stuck on stale readings after a timeout; AstraMeter now reconnects automatically and resumes reading fresh values when the meter responds again. ([#786](https://github.com/tomquist/astrameter/pull/786))
 
 - **Added** the Shelly Pro EM-50 as a power source, so AstraMeter can read it directly instead of through Home Assistant: set `TYPE = PROEM50` under `[SHELLY]` ([#781](https://github.com/tomquist/astrameter/pull/781)).
